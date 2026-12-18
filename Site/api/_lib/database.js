@@ -7,7 +7,12 @@ import { SUPABASE_ROOT_2021 } from './supabase-ca.js';
 /// Encryption for the connection. A Supabase database is checked against
 /// Supabase's own root, name included; anything else follows its URL.
 export function tlsFor(connectionString) {
-  const host = new URL(connectionString).hostname;
+  let host;
+  try {
+    host = new URL(connectionString).hostname;
+  } catch {
+    return undefined; // no database named yet: nothing to connect to
+  }
   if (/\.supabase\.(com|co)$/.test(host)) return { ca: SUPABASE_ROOT_2021, rejectUnauthorized: true };
   return undefined;
 }

@@ -12,4 +12,22 @@ test('a Supabase database is reached over verified TLS, a local one as its URL s
   assert.ok(tlsFor('postgresql://postgres:secret@db.ref.supabase.co:5432/postgres'));
   assert.equal(tlsFor('postgresql://postgres:secret@127.0.0.1:5432/postgres'), undefined);
   assert.equal(tlsFor('postgresql://u:p@supabase.com.attacker.example/db'), undefined);
+  assert.equal(tlsFor(undefined), undefined);
+  assert.equal(tlsFor('not a url'), undefined);
+});
+
+test('a deployed entry point with nothing configured answers instead of crashing', async () => {
+  const saved = { ...process.env };
+  for (const name of Object.keys(process.env)) if (name.startsWith('PADDLE_') || name === 'DATABASE_URL') delete process.env[name];
+  try {
+    const { GET } = await import('../live/config.js');
+    const config = await GET(new Request('https://www.lilloop.app/api/live/config'));
+    assert.equal(config.status, 200);
+    assert.equal((await config.json()).enabled, false);
+    const { POST } = await import('../live/webhook.js');
+    const hook = await POST(new Request('https://www.lilloop.app/api/live/webhook', { method: 'POST', body: '{}' }));
+    assert.equal(hook.status, 503);
+  } finally {
+    Object.assign(process.env, saved);
+  }
 });
