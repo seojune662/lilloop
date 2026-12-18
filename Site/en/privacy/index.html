@@ -34,55 +34,61 @@
 <main id="main" class="doc">
   <div class="wrap">
     <h1>Privacy Policy</h1>
-    <p class="meta">Last updated: December 18, 2026</p>
+    <p class="meta">Last updated: December 19, 2026</p>
 
-    <p>LIL LOOP is an app that runs on your Mac. It has no accounts, and the app makes no network connections. This page explains what the app reads, where it stores it, and how to delete it. We don’t show ads, we don’t use tracking or analytics tools, and we don’t sell your information.</p>
-    <p>What is said about the app was confirmed on December 18, 2026 in the source code of version 0.3.0, which is in development, and in the executable built from it. The app has not been released yet. Its interface is in Korean, so the names of its settings are given here in translation.</p>
+    <p>LIL LOOP is an app that runs on your Mac. It has no accounts, and the app itself makes no network connections. This page explains what the app reads, where it stores it, and how to delete it. We don’t show ads, we don’t use tracking or analytics tools, and we don’t sell your information.</p>
+    <p>What is said about the app was confirmed on December 19, 2026 in the source code of the released version 0.3.0 and in the executable built from it. Its interface is in Korean, so the names of its settings are given here in translation.</p>
 
     <h2>Network</h2>
-    <p>The app’s source code has no code that makes network requests, and the built executable does not import network functions. There is no way to create an account or sign in.</p>
+    <p>The app’s source code has no code that makes network requests, and the built executable does not import network functions. The <code>codex</code> command, which the app runs only when you choose <strong>Choose with Codex CLI</strong> (<span lang="ko">Codex CLI로 선택</span>), does use the network; see “What is handed to another program” below. There is no way to create an account or sign in.</p>
 
     <h2>As first installed</h2>
     <ul>
-      <li>App usage tracking is off.</li>
+      <li>App usage tracking and site categories are off in this version, and there is no setting to turn them on.</li>
       <li>Reading the positions of windows and boxes is off.</li>
       <li>Automatic screen recognition turns on only when you choose it.</li>
-      <li>The list of allowed apps is empty. An app that is not on the list is always treated as refused.</li>
-      <li>Showing your own photo on the desktop is off, and so are sound effects.</li>
+      <li>Prank mode (<span lang="ko">장난 모드</span>) is off.</li>
+      <li>The list of allowed apps is empty. Reading the positions of windows and boxes always treats an app that is not on the list as refused.</li>
+      <li>Showing your own photo on the desktop, sound effects, notifications and opening at login are off.</li>
+      <li>Climbing onto windows and following the cursor are on. Both read window positions and the pointer position without any permission.</li>
     </ul>
 
     <h2>What each feature reads when it is on</h2>
+    <p>Climbing onto windows, automatic screen recognition, allowing one window, finding a seat in a window and prank mode do not follow the allowed-apps list. They use the windows of every app except the login window, authentication dialogs, Passwords, Keychain Access, System Settings, the screen saver, the Dock, Control Center, Notification Center and apps you switched off in the allowed-apps list.</p>
     <div class="table-scroll">
       <table>
         <thead>
           <tr><th scope="col">Feature</th><th scope="col">What it reads</th><th scope="col">What it does not</th></tr>
         </thead>
         <tbody>
-          <tr><th scope="row">Automatic screen recognition</th><td>Images of the visible windows, received through the macOS Screen Recording permission. On this Mac, the app works out where the areas of text and the lines are.</td><td>It does not use requests that read the text as words. The live recognition path has no code that writes an image to a file.</td></tr>
-          <tr><th scope="row">Placing on window tops</th><td>The number, position and size, stacking layer and owning process number of each window visible on screen</td><td>It does not ask for window titles or app names.</td></tr>
-          <tr><th scope="row">Following the cursor and noticing input</th><td>The current position of the pointer, and the time since the last key or mouse input</td><td>There is no global monitor or event tap that receives what you type.</td></tr>
-          <tr><th scope="row">Recording registered sites only</th><td>The address of the current document, read through Accessibility in a browser for which you registered site rules. It is matched against the domain rules you registered to find a category.</td><td>In an app without site rules the address is not read. After matching, only the category is kept, not the address.</td></tr>
-          <tr><th scope="row">Using your own photo</th><td>A photo you pick yourself in the file dialog. On this Mac it is scaled down to 960 pixels or less on its longer side and made again as a PNG.</td><td>The path of the original file and the metadata that was in the photo are not saved.</td></tr>
+          <tr><th scope="row">Climbing onto windows</th><td>The number, position and size, stacking layer, transparency and owning process number of each visible window. To know whether to exclude it, the app checks that process’s app identifier.</td><td>It does not read window titles or app names. What it reads is not saved.</td></tr>
+          <tr><th scope="row">Following the cursor and noticing input</th><td>The current position of the pointer, whether a mouse button or ⌥/⌘ is held down, which app is in front, and the time since the last key or mouse input</td><td>There is no global monitor or event tap that receives what you type.</td></tr>
+          <tr><th scope="row">Automatic screen recognition</th><td>Images of the visible windows, received through the macOS Screen Recording permission, up to 8 windows at a time. On this Mac, the app works out the position and size of lines of text, buttons, boxes, pictures and ruled lines.</td><td>It does not use requests that read the text as words. The live recognition path has no code that writes an image to a file, and the positions found are not saved.</td></tr>
+          <tr><th scope="row">Allowing one window, finding a seat in a window</th><td>An image of one window you pick in the macOS window picker, or of the front window when automatic screen recognition is on. Finding a seat reads that window at most twice and uses the pointer position. A connected window is read again until you disconnect it.</td><td>It does not use requests that read the text as words. Images are not written to a file or handed to Codex CLI.</td></tr>
+          <tr><th scope="row">Reading the positions of windows and boxes</th><td>Visible windows of apps you allowed to have positions read. Through Accessibility, it reads the app’s list of windows with each window’s position, size and whether it is minimized, and the kind, position and size of up to 112 elements per window plus up to 15 just under the character. It receives notices that a window moved, resized, opened, gained focus, was minimized or was hidden. While you type, it reads the position of the text cursor in that app when it is in front.</td><td>It does not ask for window titles, element values or text, or help text. For the cursor it asks only the numbers of the selected range and where that range is drawn. Positions read are not saved.</td></tr>
+          <tr><th scope="row">Prank mode</th><td>The scroll bars of at most 2 windows on either side of the character. Through Accessibility, the kind of element there, the position and size of the bar and its knob, and whether its value can be set. For apps that do not report their scroll bars, the app looks for the knob’s shape in an image of the window, only with the Screen Recording permission, with “step on text and buttons in windows” (<span lang="ko">창 안의 글자와 버튼도 밟기</span>) on, and on macOS 15.2 or later. To let go when you scroll, click or type, it checks the time since your last input and whether a mouse button is down. To tell whether an app is built on Chrome or Electron, it looks at the names in that app’s Frameworks folder. It needs the Accessibility permission.</td><td>Images and positions are not saved. Only the on/off setting is kept.</td></tr>
+          <tr><th scope="row">Using your own photo</th><td>A photo you pick yourself in the file dialog. On this Mac it is scaled to 960 pixels or less on its longer side; for a character photo with a background, Vision keeps only the person and removes the background; then it is made again as a PNG.</td><td>The path of the original file and the metadata that was in the photo are not saved.</td></tr>
         </tbody>
       </table>
     </div>
     <p>The app does not use microphone input or speech recognition. Audio is used only to play sound effects.</p>
-    <p>The built executable does not import functions that create and send clicks or keystrokes, or functions that perform actions in other apps or change their values through Accessibility.</p>
+    <p>Prank mode is the only feature that does anything to the contents of another app’s windows, and it is off at first. It either sets the value of another app’s scroll bar through Accessibility, or sends scroll-wheel events to one window of that app. To address that window, it looks up an undocumented macOS function by name while running. If what looked like a knob does not move along, it stops. Apart from this, the app does not perform actions in other apps or change their values through Accessibility. It sends no clicks, keystrokes or selections and does not move the pointer. The built executable does not import functions that create mouse-button or keyboard events, perform Accessibility actions, move the pointer or create event taps. When the menu bar panel or the seat-finding dialog closes, the app brings the app that was in front before back to the front.</p>
 
     <h2>What is kept in files</h2>
-    <p>Everything recorded is in the folder <code>~/Library/Application Support/LilLoop</code>. The game state is <code>state.json</code>, and copies of the photos you picked are PNG files in the <code>Portraits</code> folder. The folder is created so that only its owner can open it (0700), and the files so that only the owner can read and write them (0600). The files are not encrypted.</p>
+    <p>Most of what the app keeps is in the folder <code>~/Library/Application Support/LilLoop</code>. The game state is <code>state.json</code>, and copies of photos you picked are PNG files in the <code>Portraits</code> folder. The game state holds the character’s name and look, the characters you have, size, screen position and desktop settings, the allowed-apps list and photo file numbers. The folder is created so that only its owner can open it (0700), and the files so that only the owner can read and write them (0600). The files are not encrypted.</p>
+    <p>Whether you have seen the menu bar introduction and the position of the app window are kept in <code>~/Library/Preferences/studio.lilloop.companion.plist</code>. macOS keeps the login item and notification permission.</p>
     <ul>
-      <li>One activity record holds a date, a name, the accumulated time, a category and an app identifier.</li>
-      <li>An app rule holds the app’s identifier and name, its time category, whether position reading is allowed, whether the app is excluded, and the site rules you registered.</li>
+      <li>One activity record holds an identifier, a date, a name, the accumulated time, a category, the category first detected and whether it was corrected; automatic records also hold an app identifier. This version creates no new activity records.</li>
+      <li>An app rule holds the app’s identifier and name, its time category, whether time without input is included, whether position reading is allowed, whether it is excluded, and the site rules you registered.</li>
       <li>Activity records are kept for the most recent 30 days only, today included.</li>
     </ul>
 
     <h2>What is handed to another program</h2>
     <p>Only when you yourself pick <strong>Choose with Codex CLI</strong> (<span lang="ko">Codex CLI로 선택</span>) does the app run the <code>codex</code> command installed on this Mac and hand it a list of candidates. One candidate holds only a number, an action (reaching out or sitting), the kinds of the target and of what it rests on, whether the pointer is near, and a size class (small, medium or large). Coordinates, screen images, text, file paths and process information are not included.</p>
-    <p>What happens after the hand-over follows the settings of that CLI and of its account.</p>
+    <p>Codex CLI sends the candidate list to OpenAI. The app runs it read-only, without the CLI’s user configuration file, and with tools and web search turned off. What happens after that follows the settings of your OpenAI account.</p>
 
     <h2>Pausing</h2>
-    <p>There is a pause setting that stops all sensing. While it is on, time tracking, site matching and position reading do not run. macOS permissions can be withdrawn in System Settings, under Privacy &amp; Security.</p>
+    <p>There is a “Pause screen recognition” (<span lang="ko">화면 인식 일시 정지</span>) setting. While it is on, reading the window list, reading positions through Accessibility, automatic screen recognition, finding a seat in a window and prank mode do not run. The pointer position and the time since your last input are still checked. macOS permissions can be withdrawn in System Settings, under Privacy &amp; Security.</p>
 
     <h2>This website</h2>
     <p>The pages of lilloop.app set no cookies and load no analytics tools, no external fonts and no resources from other domains.</p>
@@ -97,11 +103,12 @@
     <ul>
       <li><strong>Vercel</strong> hosts the website.</li>
       <li><strong>Paddle</strong> sells characters and processes payments.</li>
+      <li><strong>GitHub</strong> serves the app’s installer.</li>
     </ul>
     <p>Like any website, these services receive your internet address and browser details when your browser connects to them, and may keep short-lived logs to run and protect their service.</p>
 
     <h2>Deleting your information</h2>
-    <p>Everything the app records is in the folder <code>~/Library/Application Support/LilLoop</code> on your Mac. Deleting the app and that folder deletes all of it. To have your order records deleted, email us. Sales records the law requires us to keep stay for that period.</p>
+    <p>Everything the app records is in the folder <code>~/Library/Application Support/LilLoop</code> and the file <code>~/Library/Preferences/studio.lilloop.companion.plist</code> on your Mac. Deleting the app and these two deletes all of it. To have your order records deleted, email us. Sales records the law requires us to keep stay for that period.</p>
 
     <h2>Children</h2>
     <p>We don’t knowingly collect personal information from children under 13. If you think a child has given us personal information, email us and we’ll delete it.</p>
