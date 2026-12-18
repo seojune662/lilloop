@@ -19,7 +19,13 @@
 | 앱 `Packaging/Info.plist` | `LLStoreSales` | `false` | 0.3.0과 같은 스토어. 네트워크 요청 없음 |
 | Vercel Production | `PADDLE_LIVE_SALES_ENABLED` | `false` | 새 결제는 `503 sales_disabled`. 이미 산 캐릭터 조회와 환불 웹훅은 계속 동작 |
 
-## 비밀 값
+## 운영 상태 (2026-12-19)
+
+- 0.4.0(`LLStoreSales=true`) 공개, www.lilloop.app 라이브 판매 켜짐(`PADDLE_LIVE_SALES_ENABLED=true`)
+- Vercel: Krunchmallow 팀 `lilloop-site`, 함수 리전 `icn1`, Production 환경 변수만 설정(Preview에는 없음)
+- 원장 DB: Supabase Krunchmallow 조직 `lilloop` 프로젝트(`jsmyuxjremdgteqhqptn`, 서울), 트랜잭션 풀러 `aws-1-ap-northeast-2.pooler.supabase.com:6543`. 연결은 Supabase Root 2021 CA로 검증(`supabase-ca.js`), 테이블은 RLS 켜짐(정책 없음 → REST API로 읽기·쓰기 불가)
+- Paddle 라이브: 기본 결제 링크 `https://www.lilloop.app/pay/`, 웹훅 `ntfset_01ma58tpw04gncft1cn2h6ca1k` 활성. 명세서 표시는 `BANDAL` 그대로
+
 
 - Vercel → Project → Settings → Environment Variables. Production에는 `PADDLE_LIVE_*`, Preview에는 `PADDLE_SANDBOX_*`, 둘 다 `DATABASE_URL`. 이름과 대시보드 위치는 `Site/api/_dev/env.example`.
 - API 키와 웹훅 시크릿은 저장소·로그·채팅에 두지 않습니다. 로컬 사본은 저장소 밖 `~/.config/lilloop/store.env`(600).
