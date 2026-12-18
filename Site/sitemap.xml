@@ -11,6 +11,16 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/"/>
   </url>
   <url>
+    <loc>https://lilloop.app/pricing/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/pricing/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/pricing/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/en/pricing/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/pricing/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/pricing/"/>
+  </url>
+  <url>
     <loc>https://lilloop.app/terms/</loc>
     <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/terms/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/terms/"/>
@@ -21,16 +31,6 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/terms/"/>
   </url>
   <url>
-    <loc>https://lilloop.app/refund/</loc>
-    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/refund/"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/refund/"/>
-  </url>
-  <url>
-    <loc>https://lilloop.app/en/refund/</loc>
-    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/refund/"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/refund/"/>
-  </url>
-  <url>
     <loc>https://lilloop.app/privacy/</loc>
     <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/privacy/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/privacy/"/>
@@ -39,5 +39,15 @@
     <loc>https://lilloop.app/en/privacy/</loc>
     <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/privacy/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/privacy/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/refund/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/refund/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/refund/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/en/refund/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/refund/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/refund/"/>
   </url>
 </urlset>

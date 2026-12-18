@@ -224,7 +224,7 @@ ol {
   display: flex;
   flex: 1;
   align-items: flex-end;
-  padding-block: clamp(5rem, 20vh, 12rem) clamp(2.5rem, 8vh, 5rem);
+  padding-block: clamp(2rem, 8vh, 6rem) clamp(2.5rem, 8vh, 5rem);
 }
 
 .hero h1 {
@@ -241,6 +241,13 @@ ol {
   font-size: clamp(1.0625rem, 1.55vw, 1.375rem);
   line-height: 1.55;
   color: var(--muted);
+}
+
+.free {
+  max-width: var(--measure);
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 1rem;
 }
 
 .availability {
@@ -324,6 +331,12 @@ main a {
   gap: 0.25rem 1.375rem;
 }
 
+.footer-note {
+  flex-basis: 100%;
+  max-width: 62em;
+  font-size: 0.75rem;
+}
+
 /* Document pages (terms, refunds, privacy, not found) */
 
 .doc {
@@ -394,35 +407,37 @@ main a {
   font-size: 0.875rem;
 }
 
-/* Who the other party is: name, address, where to write. */
+/* The one thing on a page that must not be missed. */
 
-.party {
+.doc .note {
+  padding: 0.875rem 1.125rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+/* What is sold and for how much. */
+
+.doc table.prices {
+  min-width: 0;
   margin-top: 1.25rem;
-  border-top: 1px solid var(--line);
+  font-size: 1rem;
 }
 
-.party div {
-  display: flex;
-  gap: 1.5rem;
-  padding-block: 0.6875rem;
-  border-bottom: 1px solid var(--line);
-  font-size: 0.9375rem;
-}
-
-.party dt {
-  flex: none;
-  width: 7.5em;
-  color: var(--muted);
-}
-
-/* A fact still to be supplied before the page is published. */
-
-.unset {
-  padding: 0.0625rem 0.375rem;
-  border-radius: 4px;
-  background: #ffd84d;
-  color: #1b1c1e;
+.doc table.prices .price {
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.doc table.prices th:last-child {
+  text-align: right;
+}
+
+.doc table.prices td:last-child,
+.doc table.prices th:last-child {
+  padding-right: 0;
 }
 
 .table-scroll {
@@ -478,10 +493,6 @@ main a {
     padding-inline: 0.5rem;
   }
 
-  .party div {
-    flex-direction: column;
-    gap: 0.125rem;
-  }
 }
 
 @media (max-width: 22.5rem) {

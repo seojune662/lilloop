@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy Policy · LIL LOOP</title>
-<meta name="description" content="How personal data is handled in the LIL LOOP app, on the lilloop.app website, and when you buy a paid item.">
+<meta name="description" content="What LIL LOOP reads and stores, why, and how to delete it.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151617" media="(prefers-color-scheme: dark)">
@@ -34,24 +34,15 @@
 <main id="main" class="doc">
   <div class="wrap">
     <h1>Privacy Policy</h1>
-    <p class="lead">How personal data is handled in the LIL LOOP app, on the lilloop.app website, and when you buy a paid item.</p>
-    <p class="meta">Last updated 18 December 2026</p>
+    <p class="meta">Last updated: December 18, 2026</p>
 
-    <h2>Who is responsible</h2>
-    <p>In this policy “we” means the seller named below, which makes and provides LIL LOOP. We are the controller of the personal data described here.</p>
-    <dl class="party">
-      <div><dt>Seller</dt><dd><span class="unset">Legal seller name to be confirmed</span></dd></div>
-      <div><dt>Address</dt><dd><span class="unset">Business address to be confirmed</span></dd></div>
-      <div><dt>Privacy contact</dt><dd><span class="unset">Contact email to be confirmed</span></dd></div>
-    </dl>
+    <p>LIL LOOP is an app that runs on your Mac. It has no accounts, and the app makes no network connections. This page explains what the app reads, where it stores it, and how to delete it. We don’t show ads, we don’t use tracking or analytics tools, and we don’t sell your information.</p>
+    <p>What is said about the app was confirmed on December 18, 2026 in the source code of version 0.3.0, which is in development, and in the executable built from it. The app has not been released yet. Its interface is in Korean, so the names of its settings are given here in translation.</p>
 
-    <h2>The app</h2>
-    <p>This section sets out what the app reads on your Mac and what it keeps in files. It was confirmed on 18 December 2026 in the source code of version 0.3.0, which is in development, and in the executable built from it. The app has not been released yet. Its interface is in Korean, so the names of its settings are given here in translation.</p>
-
-    <h3>Network</h3>
+    <h2>Network</h2>
     <p>The app’s source code has no code that makes network requests, and the built executable does not import network functions. There is no way to create an account or sign in.</p>
 
-    <h3>As first installed</h3>
+    <h2>As first installed</h2>
     <ul>
       <li>App usage tracking is off.</li>
       <li>Reading the positions of windows and boxes is off.</li>
@@ -60,7 +51,7 @@
       <li>Showing your own photo on the desktop is off, and so are sound effects.</li>
     </ul>
 
-    <h3>What each feature reads when it is on</h3>
+    <h2>What each feature reads when it is on</h2>
     <div class="table-scroll">
       <table>
         <thead>
@@ -78,7 +69,7 @@
     <p>The app does not use microphone input or speech recognition. Audio is used only to play sound effects.</p>
     <p>The built executable does not import functions that create and send clicks or keystrokes, or functions that perform actions in other apps or change their values through Accessibility.</p>
 
-    <h3>What is kept in files</h3>
+    <h2>What is kept in files</h2>
     <p>Everything recorded is in the folder <code>~/Library/Application Support/LilLoop</code>. The game state is <code>state.json</code>, and copies of the photos you picked are PNG files in the <code>Portraits</code> folder. The folder is created so that only its owner can open it (0700), and the files so that only the owner can read and write them (0600). The files are not encrypted.</p>
     <ul>
       <li>One activity record holds a date, a name, the accumulated time, a category and an app identifier.</li>
@@ -86,45 +77,54 @@
       <li>Activity records are kept for the most recent 30 days only, today included.</li>
     </ul>
 
-    <h3>What is handed to another program</h3>
+    <h2>What is handed to another program</h2>
     <p>Only when you yourself pick <strong>Choose with Codex CLI</strong> (<span lang="ko">Codex CLI로 선택</span>) does the app run the <code>codex</code> command installed on this Mac and hand it a list of candidates. One candidate holds only a number, an action (reaching out or sitting), the kinds of the target and of what it rests on, whether the pointer is near, and a size class (small, medium or large). Coordinates, screen images, text, file paths and process information are not included.</p>
     <p>What happens after the hand-over follows the settings of that CLI and of its account.</p>
 
-    <h3>Pausing</h3>
+    <h2>Pausing</h2>
     <p>There is a pause setting that stops all sensing. While it is on, time tracking, site matching and position reading do not run. macOS permissions can be withdrawn in System Settings, under Privacy &amp; Security.</p>
 
-    <h2>The website</h2>
+    <h2>This website</h2>
     <p>The pages of lilloop.app set no cookies and load no analytics tools, no external fonts and no resources from other domains.</p>
     <p>The cat that walks about these pages is worked out and drawn entirely in your browser. For that it uses the position of your pointer and the positions of the lines of text, buttons and boxes on the page. It does not store them or send them anywhere.</p>
     <p>Your choice to rest the cat or call it back stays in the browser’s session storage until you close this tab. It is used only to keep the same state on the next page.</p>
 
-    <h2>Purchases and payment</h2>
-    <p>Orders for paid items are processed by Paddle, the Merchant of Record. The name, email address, billing address and payment details you enter at checkout go directly to Paddle, which handles them under the <a href="https://www.paddle.com/legal/privacy" rel="noopener">Paddle privacy policy</a>. We do not receive payment details such as card numbers.</p>
-    <p>We receive the details of your order from Paddle. They can include your email address, the item bought, the amount and currency, the time of payment and your country. We use them to confirm the purchase, to answer refund requests and questions, and to keep the accounting and tax records the law requires. The legal bases are performance of the purchase contract and compliance with legal obligations.</p>
+    <h2>If you buy a character</h2>
+    <p>Characters are sold through our online reseller <strong>Paddle</strong>, the Merchant of Record for all our orders. Paddle collects your payment details, name, email, country and tax details at checkout and handles them under its own <a href="https://www.paddle.com/legal/privacy" rel="noopener">privacy policy</a>. We never see your card or bank details.</p>
+    <p>From Paddle we receive and keep your <strong>order number, what you bought, the price and currency, and whether it was paid or refunded</strong>. We use this to make the characters you bought available to you, to remove them if the order is refunded, and to keep the sales records the law requires.</p>
 
-    <h2>Contacting us</h2>
-    <p>If you email us, we use your email address and what you wrote to reply to you.</p>
+    <h2>Services we use</h2>
+    <ul>
+      <li><strong>Vercel</strong> hosts the website.</li>
+      <li><strong>Paddle</strong> sells characters and processes payments.</li>
+    </ul>
+    <p>Like any website, these services receive your internet address and browser details when your browser connects to them, and may keep short-lived logs to run and protect their service.</p>
 
-    <h2>Sharing and retention</h2>
-    <p>We do not sell personal data. Apart from Paddle, as described above, we disclose it only to authorities when the law requires it.</p>
-    <p>Order details are kept for the period that accounting and tax law requires. Emails are kept for as long as needed to answer and follow up. After that they are deleted.</p>
+    <h2>Deleting your information</h2>
+    <p>Everything the app records is in the folder <code>~/Library/Application Support/LilLoop</code> on your Mac. Deleting the app and that folder deletes all of it. To have your order records deleted, email us. Sales records the law requires us to keep stay for that period.</p>
 
-    <h2>Your rights</h2>
-    <p>You can ask to see, correct or delete your personal data, or ask us to stop processing it. Write to the privacy contact above and we will answer within the time the applicable law sets. You can also complain to the data protection authority of the country you live in.</p>
+    <h2>Children</h2>
+    <p>We don’t knowingly collect personal information from children under 13. If you think a child has given us personal information, email us and we’ll delete it.</p>
 
-    <h2>Changes to this policy</h2>
-    <p>When we change this policy we post it on this page with the date of the change.</p>
+    <h2>Contact</h2>
+    <p>Email <a href="mailto:hi@playbeastbowl.com">hi@playbeastbowl.com</a>.</p>
+
+    <h2>Changes</h2>
+    <p>If we change what we store, we’ll update this page and the date at the top.</p>
   </div>
 </main>
 
 <footer class="footer">
   <div class="wrap footer-inner">
-    <p>© 2026 LIL LOOP</p>
-    <nav class="footer-links" aria-label="Terms and policies">
-      <a href="/en/terms/">Terms of Service</a>
-      <a href="/en/refund/">Refund Policy</a>
-      <a href="/en/privacy/" aria-current="page">Privacy Policy</a>
+    <p>© 2026 Beast Bowl Studio</p>
+    <nav class="footer-links" aria-label="Pricing and policies">
+      <a href="/en/pricing/">Pricing</a>
+      <a href="/en/terms/">Terms</a>
+      <a href="/en/privacy/" aria-current="page">Privacy</a>
+      <a href="/en/refund/">Refunds</a>
+      <a href="mailto:hi@playbeastbowl.com">hi@playbeastbowl.com</a>
     </nav>
+    <p class="footer-note">LIL LOOP is made by Beast Bowl Studio. Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders.</p>
   </div>
 </footer>
 </body>
