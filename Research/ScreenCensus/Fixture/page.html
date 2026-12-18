@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>census fixture</title>
+<style>
+  :root { color-scheme: light; }
+  html, body { margin: 0; background: #f4f4f6; color: #1d1d1f; font: 14px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif; }
+  main { padding: 18px 22px; width: 716px; box-sizing: border-box; }
+  h1 { font-size: 24px; line-height: 30px; margin: 0 0 8px; display: inline-block; }
+  p { margin: 0 0 10px; width: 430px; }
+  .bar { display: flex; gap: 10px; align-items: center; margin: 0 0 12px; }
+  button { font: inherit; }
+  .filled { background: #0a67d8; color: white; border: 0; border-radius: 8px; padding: 6px 16px; }
+  .outlined { background: transparent; color: #0a67d8; border: 1px solid #0a67d8; border-radius: 8px; padding: 5px 15px; }
+  .plain { background: transparent; border: 0; padding: 6px 4px; color: #0a67d8; }
+  .icon { background: #e3e3e8; border: 0; border-radius: 6px; width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; }
+  .fake { display: inline-block; background: #2f9e55; color: white; border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+  input[type=text], input[type=search], select, textarea { font: inherit; border: 1px solid #b9b9c2; border-radius: 6px; padding: 4px 8px; background: white; }
+  textarea { width: 250px; height: 62px; resize: none; display: block; }
+  .card { background: white; border: 1px solid #d0d0d7; border-radius: 12px; padding: 12px 14px; width: 300px; box-sizing: border-box; }
+  .tint { background: #dfe9fb; border-radius: 12px; padding: 12px 14px; width: 220px; box-sizing: border-box; }
+  .cols { display: flex; gap: 14px; align-items: flex-start; margin: 0 0 12px; }
+  hr { border: 0; border-top: 1px solid #b9b9c2; margin: 10px 0 12px; width: 560px; }
+  table { border-collapse: collapse; }
+  td { border: 1px solid #b9b9c2; padding: 4px 12px; }
+  .scroll { width: 250px; height: 96px; overflow: auto; border: 1px solid #b9b9c2; border-radius: 8px; background: white; }
+  .scroll div { padding: 5px 10px; border-bottom: 1px solid #e3e3e8; height: 21px; }
+  .switch { display: inline-block; width: 38px; height: 22px; border-radius: 11px; background: #2f9e55; position: relative; }
+  .switch::after { content: ""; position: absolute; right: 2px; top: 2px; width: 18px; height: 18px; border-radius: 9px; background: white; }
+  canvas { display: block; }
+  ul { margin: 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 data-gt="heading:title">화면 요소 측정 페이지</h1>
+  <p data-gt="text:para" data-lines="1">버튼과 글줄, 상자의 실제 위치를 알고 있는 시험 페이지다. 이 문단은 일부러 여러 줄로 나뉘도록 길게 썼고, 중간에 <a href="#" data-gt="link:inline">안쪽 링크</a>도 하나 넣었다. Each visual line has a known rectangle.</p>
+  <div class="bar">
+    <button class="filled" data-gt="button:filled">저장하기</button>
+    <button class="outlined" data-gt="button:outlined">취소</button>
+    <button class="plain" data-gt="button:plain">더 보기</button>
+    <button class="icon" data-gt="button:icon" aria-label="x"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 7h10M7 2v10" stroke="#1d1d1f" stroke-width="2"/></svg></button>
+    <span class="fake" data-gt="button:fake" onclick="void 0">역할 없는 버튼</span>
+    <a href="#" data-gt="link:alone">단독 링크</a>
+  </div>
+  <div class="bar">
+    <input type="text" data-gt="field:text" value="" placeholder="이름" style="width:120px">
+    <input type="search" data-gt="field:search" placeholder="검색" style="width:110px">
+    <select data-gt="menu:select"><option>첫째</option><option>둘째</option></select>
+    <label data-gt="toggle:check-label"><input type="checkbox" data-gt="toggle:check" checked> 동의</label>
+    <input type="radio" data-gt="toggle:radio" name="r" checked>
+    <span class="switch" role="switch" aria-checked="true" tabindex="0" data-gt="toggle:switch"></span>
+    <input type="range" data-gt="slider:range" style="width:110px" value="40">
+    <progress data-gt="progress:bar" value="0.6" style="width:80px"></progress>
+  </div>
+  <hr data-gt="rule:hr">
+  <div class="cols">
+    <div class="card" data-gt="box:card">
+      <div data-gt="text:card-title" style="font-weight:600">테두리 카드</div>
+      <div data-gt="text:card-body" data-lines="1" style="color:#5b5b66">흰 바탕에 1px 선이 있는 상자. 둘째 줄까지 이어진다.</div>
+      <button class="outlined" data-gt="button:card" style="margin-top:8px">열기</button>
+    </div>
+    <div class="tint" data-gt="box:tint">
+      <div data-gt="text:tint-title" style="font-weight:600">색만 있는 상자</div>
+      <ul><li data-gt="text:li1">첫째 항목</li><li data-gt="text:li2">둘째 항목</li></ul>
+    </div>
+    <img data-gt="image:photo" alt="p" width="96" height="72" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='96' height='72'><rect width='96' height='72' fill='%23c76b3a'/><circle cx='30' cy='30' r='16' fill='%23f6d27a'/><path d='M0 72 L40 36 L66 58 L96 30 V72Z' fill='%23446b4f'/></svg>">
+  </div>
+  <div class="cols">
+    <table data-gt="box:table"><tr><td data-gt="box:cell-a">가</td><td data-gt="box:cell-b">나</td><td data-gt="box:cell-c">다</td></tr><tr><td data-gt="box:cell-d">라</td><td data-gt="box:cell-e">마</td><td data-gt="box:cell-f">바</td></tr></table>
+    <div class="scroll" data-gt="box:scroll" id="scroll"></div>
+    <textarea data-gt="field:area" id="area">여러 줄 입력란이다.
+둘째 줄.
+셋째 줄.</textarea>
+  </div>
+  <canvas id="canvas" width="560" height="54" data-gt="image:canvas"></canvas>
+</main>
+<script>
+  const scroll = document.getElementById('scroll');
+  for (let i = 0; i < 40; i++) { const row = document.createElement('div'); row.textContent = '행 ' + (i + 1); row.dataset.gt = 'row:r' + i; scroll.appendChild(row); }
+  // Boxes that exist only as pixels. Nothing in the DOM stands behind them.
+  const drawn = [];
+  const ctx = document.getElementById('canvas').getContext('2d');
+  ctx.fillStyle = '#f4f4f6'; ctx.fillRect(0, 0, 560, 54);
+  ctx.fillStyle = '#7a5ad6'; ctx.fillRect(10, 8, 120, 38); drawn.push(['box:canvas-fill', 10, 8, 120, 38]);
+  ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 1; ctx.strokeRect(160.5, 8.5, 140, 37); drawn.push(['box:canvas-stroke', 160, 8, 141, 38]);
+  ctx.fillStyle = '#1d1d1f'; ctx.fillRect(330, 26, 200, 1); drawn.push(['rule:canvas-line', 330, 26, 200, 1]);
+
+  // A busy page: text changing, rows coming and going, thirty times a second.
+  if (location.hash === '#stress') {
+    const pool = document.createElement('div');
+    pool.style.cssText = 'position:absolute;left:0;top:700px;width:700px';
+    for (let i = 0; i < 400; i++) { const d = document.createElement('div'); d.innerHTML = '<b>항목 ' + i + '</b> <span>값 0</span> <button>열기</button>'; pool.appendChild(d); }
+    document.body.appendChild(pool);
+    let tick = 0;
+    setInterval(() => {
+      tick++;
+      for (let k = 0; k < 20; k++) { const row = pool.children[(tick * 7 + k * 13) % pool.children.length]; row.children[1].textContent = '값 ' + tick; }
+      for (let k = 0; k < 5; k++) pool.children[(tick * 3 + k) % pool.children.length].classList.toggle('on');
+      const extra = document.createElement('div'); extra.textContent = '새 행 ' + tick; pool.appendChild(extra);
+      pool.removeChild(pool.children[400]);
+      window.censusTicks = tick;
+    }, 33);
+  }
+
+  function lineRects(el) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const lines = [];
+    for (const r of range.getClientRects()) {
+      if (r.width < 1 || r.height < 1) continue;
+      const mid = r.top + r.height / 2;
+      const hit = lines.find(l => Math.abs((l.top + l.bottom) / 2 - mid) < r.height * 0.5);
+      if (hit) { hit.left = Math.min(hit.left, r.left); hit.right = Math.max(hit.right, r.right); hit.top = Math.min(hit.top, r.top); hit.bottom = Math.max(hit.bottom, r.bottom); }
+      else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
+    return lines.map(l => [l.left, l.top, l.right - l.left, l.bottom - l.top]);
+  }
+  // Every run of letters between spaces, as the layout placed it.
+  function wordRects(el) {
+    const words = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const re = /\S+/g;
+      for (let m = re.exec(node.data); m; m = re.exec(node.data)) {
+        const range = document.createRange();
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + m[0].length);
+        for (const r of range.getClientRects()) if (r.width >= 1 && r.height >= 1) words.push([r.left, r.top, r.width, r.height]);
+      }
+    }
+    // A word that continues across two text nodes is still one word.
+    words.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    const whole = [];
+    for (const w of words) {
+      const last = whole[whole.length - 1];
+      if (last && Math.abs(last[1] - w[1]) < 2 && Math.abs(last[0] + last[2] - w[0]) < 1) last[2] = w[0] + w[2] - last[0];
+      else whole.push(w);
+    }
+    return whole;
+  }
+  window.censusTruth = function () {
+    const out = [];
+    const view = { w: innerWidth, h: innerHeight };
+    for (const el of document.querySelectorAll('[data-gt]')) {
+      const r = el.getBoundingClientRect();
+      const [kind, name] = el.dataset.gt.split(':');
+      let visible = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < view.h;
+      let clip = null;
+      const box = el.closest('.scroll');
+      if (box && box !== el) {
+        const c = box.getBoundingClientRect();
+        visible = visible && r.bottom > c.top + 1 && r.top < c.bottom - 1;
+        clip = [c.left, c.top, c.width, c.height];
+      }
+      const item = { kind, name, rect: [r.left, r.top, r.width, r.height], visible, clip };
+      // Where the element's own box is what gets painted: a border, a fill
+      // or a picture. Native checkboxes, sliders and bars paint less than
+      // their box, so nothing is claimed about them.
+      const cs = getComputedStyle(el);
+      const native = el.matches('input[type=checkbox], input[type=radio], input[type=range], progress, label, a, li, p, h1');
+      item.painted = !native && (el.tagName === 'IMG' || el.tagName === 'HR'
+        || (cs.borderTopStyle !== 'none' && parseFloat(cs.borderTopWidth) > 0 && parseFloat(cs.borderLeftWidth) > 0)
+        || cs.backgroundColor !== 'rgba(0, 0, 0, 0)');
+      if (kind === 'text' || kind === 'heading' || (kind === 'link' && !el.closest('p'))) { item.lines = lineRects(el); item.words = wordRects(el); }
+      out.push(item);
+    }
+    const c = document.getElementById('canvas').getBoundingClientRect();
+    for (const [gt, x, y, w, h] of drawn) {
+      const [kind, name] = gt.split(':');
+      out.push({ kind, name, rect: [c.left + x, c.top + y, w, h], visible: true, clip: null, pixelOnly: true, painted: true });
+    }
+    return { view, items: out, ratio: devicePixelRatio };
+  };
+</script>
+</body>
+</html>

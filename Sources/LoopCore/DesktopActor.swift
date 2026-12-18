@@ -1,0 +1,53 @@
+/// The miniature is a costume for play. Identity, age, photos and family
+/// belong to the underlying profile, even when an animal is on screen.
+package enum DesktopActor: String, Codable, CaseIterable, Identifiable, Sendable {
+    case original
+    case tabby, tuxedo, siamese, corgi, fox, rabbit, panda, raccoon
+    case football, astronaut, robot, knight, ninja, firefighter
+    case penguin, chick, mallard, owl, parrot, puffin
+
+    package var id: Self { self }
+    package var title: String {
+        switch self {
+        case .original: "내 캐릭터"
+        case .tabby: "치즈 고양이"
+        case .tuxedo: "턱시도 고양이"
+        case .siamese: "샴 고양이"
+        case .corgi: "웰시 코기"
+        case .fox: "여우"
+        case .rabbit: "토끼"
+        case .panda: "판다"
+        case .raccoon: "라쿤"
+        case .football: "미식축구 선수"
+        case .astronaut: "우주비행사"
+        case .robot: "로봇"
+        case .knight: "기사"
+        case .ninja: "닌자"
+        case .firefighter: "소방관"
+        case .penguin: "펭귄"
+        case .chick: "병아리"
+        case .mallard: "청둥오리"
+        case .owl: "부엉이"
+        case .parrot: "앵무새"
+        case .puffin: "퍼핀"
+        }
+    }
+}
+
+package extension DesktopActor {
+    var isCat: Bool { self == .tabby || self == .tuxedo || self == .siamese }
+
+    var wearsGear: Bool {
+        switch self {
+        case .football, .astronaut, .robot, .knight, .ninja, .firefighter: true
+        default: false
+        }
+    }
+
+    var isBird: Bool {
+        switch self {
+        case .penguin, .chick, .mallard, .owl, .parrot, .puffin: true
+        default: false
+        }
+    }
+}

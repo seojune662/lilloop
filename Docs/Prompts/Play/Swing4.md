@@ -1,0 +1,12 @@
+# Swing4.png
+
+Built-in image_gen · Journey07 + Journey08 · alpha requested
+
+Use case: identity-preserve. A professional high resolution motion reference grid for a family life game on transparent alpha. Camera facing subjects at eye level. Change poses while preserving real photographic lighting, casting and clothes EXACTLY. Reference image 1 is the six ages needed in rows one and two. Reference image 2 is the second character with six ages needed in rows three and four. Four rows, SIX COLUMNS across in every row, TWENTY-FOUR separate cutouts. Portrait 4:5 composition. No crop, no overlap, every person fully visible including their entire head, hands and shoe soles with neutral transparent space between silhouettes and a clear gutter around ALL sides of each one. Natural, unposed, original documentary quality, unretouched skin and real proportions. No art or 3D, no toys, no text, no shadows, no table, no chair, no floor. Ordinary everyday fully clothed people. 
+Layout: same ages left to right across each row: column 1 a three year old in ochre dungarees over cream t-shirt, column 2 eight year old girl in denim blue pinafore with an ivory long sleeve shirt, column 3 sixteen year old wearing soft pale sage hoodie with faded jeans, column 4 age twenty eight loose bun and rust cardigan with thick blue jeans, column 5 age 49 in a deep teal jacket and cream pants, column 6 at age 72 a silvery grey haired woman in a mustard cardigan and charcoal skirt. Shoes on all subjects.
+ROWS ONE and TWO, all derived from image 1, whose earliest character is a West Asian baby with full dark brown loose curls, olive-toned skin, inquisitive dark eyes.
+ROW ONE: six human subjects at the top of a playful jump, both arms raised if possible or one arm just to her side, knees lifted slightly, toes down, surprised expression, mouth open. 
+ROW TWO: same six sitting at ease on the edge of an INVISIBLE narrow bench with hands braced beside their hips, legs dangling with shoes down, as if sitting on a window sill. 
+ROWS THREE and FOUR, all derived from image 2, whose earliest character is a Polynesian baby with deep golden brown skin and soft fine dark hair with a slight wave and dimpled cheeks.
+ROW THREE: airborne jumping position, excited and surprised exactly as first row but second identity.
+ROW FOUR: casually seated with hands resting and knees bent exactly as second row but second identity. No visible support. Keep 6 figures in all four rows.

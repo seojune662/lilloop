@@ -1,0 +1,261 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import LoopCore
+
+/// App exclusions apply to both the screen reader and the optional AX source.
+struct PrivacyPane: View {
+    @Environment(Model.self) private var model
+    @State private var rule: AppRule?
+    @State private var failed = false
+    private func toggle(_ key: WritableKeyPath<Monitoring, Bool>) -> Binding<Bool> {
+        Binding(get: { model.privacy[keyPath: key] }, set: { model.set(key, $0) })
+    }
+    var body: some View {
+        let observance = model.privacy
+        Form {
+            Section {
+                Toggle("앱 사용 시간 기록", isOn: toggle(\Monitoring.recordTime))
+                Text("앞에 있는 허용 앱의 이름과 ID, 날짜, 분류, 누적 시간만 이 Mac에 30일간 보관합니다. 기본적으로 2분 동안 입력이 없으면 기록을 멈춥니다.")
+                    .caption().fixedSize(horizontal: false, vertical: true)
+                Toggle("윈도우와 상자 위치 읽기", isOn: toggle(\Monitoring.readGeometry))
+                Text("손쉬운 사용으로 허용한 앱의 일부 요소를 찾습니다. 그 앱이 맨 앞에 없어도 창이 보이면 읽습니다. 드래그할 때 쓰는 창의 바깥 테두리는 별도 권한 없이 확인합니다.")
+                    .caption().fixedSize(horizontal: false, vertical: true)
+                if #available(macOS 15.2, *) {
+                    if let action = model.onBoxes {
+                        Button(model.boxAction, action: action)
+                            .disabled(!model.hasBoxes && (model.privacy.paused || !model.prefs.showCompanion))
+                        if let status = model.detectionStatus {
+                            if !observance.paused, model.prefs.showCompanion, let show = model.onBoxDetails {
+                                Button(model.boxDetails, action: show)
+                            }
+                            Text(status).caption().fixedSize(horizontal: false, vertical: true)
+                        } else if let single = model.onSingleWindow {
+                            Button("창 하나만 허용하기…", action: single)
+                                .disabled(model.privacy.paused || !model.prefs.showCompanion)
+                        }
+                        Text("자동 인식은 화면 기록 권한으로 보이는 창의 글줄, 버튼, 카드 위치를 이 Mac에서 찾습니다. 아래에서 끈 앱은 제외합니다. 화면이나 글자 내용을 저장하거나 전송하지 않습니다.")
+                            .caption().fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("‘창에서 자리 찾기’는 자동 인식 중에는 앞쪽 창을, 꺼져 있으면 직접 고른 창을 최대 두 번 분석합니다. Codex CLI를 직접 선택하면 후보 정보만 전송합니다.")
+                        .caption().fixedSize(horizontal: false, vertical: true)
+                }
+                if observance.readGeometry || observance.rules.contains(where: { $0.usesSites && !$0.excluded }) {
+                    LabeledContent("손쉬운 사용 권한") {
+                        HStack {
+                            StatusTag(model.trusted ? "허용됨" : "필요", tint: model.trusted ? .green : .orange)
+                            if !model.trusted {
+                                Button("시스템 설정 열기…") { model.requestTrust?() }.controlSize(.small)
+                            }
+                        }
+                    }
+                }
+            } footer: {
+                Text("허용하지 않아도 목표와 타이머, 직접 적은 활동으로 자랍니다.")
+                    .caption().frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Section {
+                if observance.rules.isEmpty {
+                    Text("허용한 앱이 없습니다. Safari나 Chrome을 추가하면 등록한 사이트만 분류할 수도 있습니다.")
+                        .hint().fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ForEach(observance.rules) { item in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(item.name).lineLimit(1)
+                                Text(summary(item)).caption().lineLimit(1)
+                            }
+                            Spacer()
+                            Toggle(
+                                "\(item.name) 감지",
+                                isOn: Binding(
+                                    get: { !item.excluded },
+                                    set: { on in
+                                        var revised = item
+                                        revised.excluded = !on
+                                        store(revised)
+                                    })
+                            )
+                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                            .help(item.excluded ? "이 앱의 감지 다시 켜기" : "이 앱을 모든 감지에서 제외")
+                            IconButton("slider.horizontal.3", "\(item.name) 범위 수정") { rule = item }
+                            IconButton("minus.circle", "\(item.name) 제거") {
+                                model.update { state in state.monitoring.rules.removeAll { $0.id == item.id } }
+                            }
+                        }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("허용한 앱")
+                    Spacer()
+                    Button {
+                        chooseApp()
+                    } label: {
+                        Label("앱 추가…", systemImage: "plus")
+                    }
+                    .controlSize(.small)
+                }
+            } footer: {
+                Text("스위치를 끄면 그 앱의 시간 기록과 위치 읽기가 모두 중지됩니다. 지난 기록은 ‘활동’에서 따로 삭제할 수 있습니다.")
+                    .caption().frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if observance.recordTime || observance.readGeometry {
+                Section {
+                    Toggle("모든 감지 일시 정지", isOn: toggle(\Monitoring.paused))
+                }
+            }
+        }
+        .onAppear { model.refreshTrust?() }
+        .sheet(item: $rule) { item in RuleEditor(draft: item, save: { value in store(value) }).environment(model) }
+        .alert("이 앱의 식별자를 읽을 수 없습니다.", isPresented: $failed) { Button("확인") {} }
+    }
+
+    private func summary(_ item: AppRule) -> String {
+        if item.excluded { return "모든 감지에서 제외됨" }
+        let label =
+            item.usesSites
+            ? "등록 사이트만 · \(item.sites?.count ?? 0)개" : item.category.map { "시간 · \($0.title)" } ?? "시간 기록 안 함"
+        let idle = item.includeIdle == true ? " · 무입력 포함" : ""
+        return label + idle + (item.useGeometry ? " · 위치 허용" : " · 위치 차단")
+    }
+    private func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.title = "허용할 앱 선택"
+        panel.prompt = "선택"
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let id = Bundle(url: url)?.bundleIdentifier, id != Bundle.main.bundleIdentifier else {
+            failed = true; return
+        }
+        let displayName = url.deletingPathExtension().lastPathComponent
+        rule = model.privacy.rules.first { $0.id == id } ?? AppRule(id: id, name: displayName)
+    }
+    private func store(_ rule: AppRule) {
+        model.update { state in
+            if let i = state.monitoring.rules.firstIndex(where: { $0.id == rule.id }) {
+                state.monitoring.rules[i] = rule
+            } else {
+                state.monitoring.rules.append(rule)
+            }
+        }
+    }
+}
+
+struct RuleEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var draft: AppRule
+    let save: (AppRule) -> Void
+    @State private var domain = ""
+    @State private var kind: ActivityKind? = .leisure
+    @State private var confirmed = false
+    private var siteMode: Bool { draft.supportsSites && draft.sites != nil }
+    private var valid: Bool {
+        if siteMode {
+            return confirmed && domain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && draft.sites?.contains(where: { $0.category != nil }) == true
+        }
+        return draft.useGeometry || draft.category != nil
+    }
+    var body: some View {
+        SheetFrame(title: draft.name, width: 460) {
+            Text(draft.id).caption().lineLimit(1).textSelection(.enabled).padding(.top, -10)
+            if draft.supportsSites {
+                Picker(
+                    "기록 범위",
+                    selection: Binding(
+                        get: { siteMode },
+                        set: { on in
+                            draft.sites = on ? [] : nil
+                            draft.category = nil
+                            confirmed = false
+                        })
+                ) {
+                    Text("앱 단위").tag(false)
+                    Text("등록한 사이트만").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+            }
+            if siteMode {
+                siteList
+            } else {
+                Form {
+                    Picker("시간 분류", selection: $draft.category) {
+                        Text("기록 안 함").tag(ActivityKind?.none)
+                        ForEach(ActivityKind.allCases, id: \.self) { cat in Text(cat.title).tag(Optional(cat)) }
+                    }
+                }
+            }
+            if draft.category != nil || siteMode {
+                Toggle(
+                    "입력 없이 보는 시간도 포함",
+                    isOn: Binding(get: { draft.includeIdle == true }, set: { draft.includeIdle = $0 }))
+                Text("영상 시청에 유용합니다. 앞에 켜 둔 채 자리를 비운 시간도 포함됩니다.")
+                    .caption().fixedSize(horizontal: false, vertical: true).padding(.top, -8)
+            }
+            Toggle("윈도우·상자·버튼 위치 읽기 허용", isOn: $draft.useGeometry)
+            Text("벽면 시점이고 전체 위치 읽기도 켜져 있어야 합니다. 위치만 허용하면 사용 시간이나 주소는 읽지 않습니다.")
+                .caption().fixedSize(horizontal: false, vertical: true).padding(.top, -8)
+        } actions: {
+            Spacer()
+            Button("취소", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("저장") {
+                draft.excluded = false
+                if !siteMode && draft.category == nil { draft.includeIdle = nil }
+                save(draft)
+                dismiss()
+            }
+            .keyboardShortcut(.defaultAction).disabled(!valid)
+        }
+    }
+
+    private func add() {
+        guard let item = SiteRule(domain, category: kind) else { return }
+        draft.sites?.removeAll { $0.id == item.id }
+        draft.sites?.append(item)
+        domain = ""
+    }
+
+    @ViewBuilder private var siteList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                TextField("도메인", text: $domain, prompt: Text("예: youtube.com"))
+                    .textFieldStyle(.roundedBorder).labelsHidden().onSubmit { add() }
+                Picker("분류", selection: $kind) {
+                    ForEach(ActivityKind.allCases, id: \.self) { cat in Text(cat.title).tag(Optional(cat)) }
+                    Text("제외").tag(ActivityKind?.none)
+                }
+                .labelsHidden().frame(width: 92)
+                Button("추가") { add() }.disabled(SiteRule(domain, category: kind) == nil)
+            }
+            if !domain.isEmpty && SiteRule(domain, category: kind) == nil {
+                Text("https://와 경로를 빼고 영문 도메인만 입력하십시오.").caption()
+            }
+            if draft.sites?.isEmpty == false {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(draft.sites ?? []) { site in
+                            HStack {
+                                Text(site.domain).lineLimit(1)
+                                Spacer()
+                                Text(site.category?.title ?? "제외").foregroundStyle(.secondary)
+                                IconButton("minus.circle", "규칙 제거") {
+                                    draft.sites?.removeAll { $0.id == site.id }
+                                }
+                            }
+                            .padding(.vertical, 3)
+                        }
+                    }
+                }
+                .frame(height: min(96, CGFloat(draft.sites?.count ?? 0) * 26)).scrollBounceBehavior(.basedOnSize)
+            }
+            Text(
+                "도메인과 하위 사이트에 적용되고 더 구체적인 규칙이 우선합니다. 손쉬운 사용으로 현재 윈도우의 주소를 잠시 읽어 이 Mac에서 대조하며, 입력한 규칙과 분류별 합계만 저장합니다. 방문 주소나 페이지 내용은 저장하지 않습니다. 개인정보 보호 윈도우도 포함될 수 있고 주소를 알 수 없으면 건너뜁니다."
+            )
+            .caption().fixedSize(horizontal: false, vertical: true)
+            Toggle("이 브라우저의 주소 대조에 동의", isOn: $confirmed).toggleStyle(.checkbox)
+        }
+    }
+}

@@ -1,0 +1,5 @@
+# Tease.png
+
+Built-in image_gen · Ages · alpha requested
+
+Use case: photorealistic-natural. A row of THREE separate studio cutouts of the ADULT women from the bottom row of the reference, at ages 26, 49 and 75 respectively, as expressive poses for an original game. No other people. They are each affectionately teasing their best friend, cheeky raised eyebrows, laughing, one hand raised near their shoulder playfully FLIPPING THE BIRD, only their middle finger raised and the other fingers curled, back of hand facing the viewer. Natural candid beauty and incredibly detailed skin. Keep the exact outfits and hair of the three adult women on the bottom row. Left: 26 year old in orange cardigan and jeans with long wavy hair. Center: 49 year old with bob and dark teal coat and cream trousers. Right: 75 year old smiling granny with short silver hair round glasses in a mustard cardigan and navy long skirt. All FULL BODY from heads to shoes. Same scale. Exactly three evenly spaced equal columns in one row on a wide canvas. Perfect clean TRANSPARENT background true alpha 0. No shadows, no floor, no grid lines or boxes, no text or watermarks.

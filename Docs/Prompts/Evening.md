@@ -1,0 +1,8 @@
+# Evening.png
+
+Built-in image_gen · Journey09, Journey12 · alpha requested
+
+Generate a PHOTOGRAPHIC CUTOUT GAME ATLAS of EXACTLY TWELVE full-body people. HORIZONTAL 3:2 canvas. EXACTLY TWO ROWS, EXACTLY SIX COLUMNS in each row. All have TRUE clear alpha around each person. No ground, no floor glow, no shadows on ground, no dividers, no words, no collage panels, no border. 
+Only recreate the SIX STANDING PORTRAITS IN THE TOP ROW of each of these TWO supplied sheets, in order in the following layout. IGNORE ALL THE WALKING AND POINTING POSES. Change ALL the selected people into a weary, low-energy quiet standing pose, looking down, slightly slumped shoulders, slack hands at their sides, closed lips, thoughtful, no big sadness, NOT smiling. Naturalism of unretouched, unposed documentary photos, visible wrinkles and baby hairs, overcast light. 
+Row 1 reference 1, a very fair Scandinavian blonde individual. Row 2 reference 2, a light brown wavy haired Latina individual. Left to right EXACTLY: toddler age 3 in ochre dungarees with white tee, 8yo child in denim pinafore with white sleeves, 16 yo teenager in sage hoodie and jeans, age 28 adult woman in rust cardigan and dark jeans, 49 middle-aged woman in teal jacket ivory trousers, elderly grandmother 72 with grey hair round eyeglasses mustard cardigan and ankle-length charcoal skirt. Nobody else.
+All figures front view top of head to soles of shoes, feet level within each row. Give the toddler nearly the same image height as the adult. Keep ALL people completely visible with gaps of transparent space on every side of every cutout. Give them all an extra margin of EMPTY space at top AND BOTTOM, especially below row two. 12 complete people.

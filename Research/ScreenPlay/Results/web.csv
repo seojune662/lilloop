@@ -1,0 +1,21 @@
+fixture,expected,observed,center_error_x_pt,center_error_y_pt
+button,button,button,0.0,0.0
+link,link,link,0.0,0.0
+ARIA button,button,button,0.0,0.0
+disabled,skip,skip,,
+checkbox,check,check,0.0,0.0
+range,slider,thumb,0.0,0.0
+SVG image,thumbnail,skip,,
+scroller,region,region,0.0,0.0
+password,skip,skip,,
+input,skip,skip,,
+text area,skip,skip,,
+canvas,skip,skip,,
+static text,skip,skip,,
+div,skip,skip,,
+editable,skip,skip,,
+nested,button,button,0.0,0.0
+PNG image,thumbnail,thumbnail,0.0,0.0
+ARIA image,thumbnail,thumbnail,0.0,0.0
+radio,check,check,0.0,0.0
+unmarked scroll,skip,skip,,
