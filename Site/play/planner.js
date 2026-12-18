@@ -6,16 +6,17 @@ import { distance } from "./field.js";
 
 const cats = new Set(["tabby", "tuxedo", "siamese"]);
 const birds = new Set(["penguin", "chick", "mallard", "owl", "parrot", "puffin"]);
-const gear = new Set(["football", "astronaut", "robot", "knight", "ninja", "firefighter"]);
+const gear = new Set(["football", "soccer", "silk", "jet", "astronaut", "robot", "knight", "ninja", "firefighter"]);
 export const isCat = (actor) => cats.has(actor);
 export const isBird = (actor) => birds.has(actor);
 export const wearsGear = (actor) => gear.has(actor);
+export const playsBall = (actor) => actor === "football" || actor === "soccer";
 
 /// What a body can do, in body lengths.
 export class Ability {
     constructor(actor, stage = "adult") {
         this.actor = actor;
-        this.wings = ["mallard", "puffin", "parrot", "owl"].includes(actor);
+        this.wings = ["mallard", "puffin", "parrot", "owl", "jet"].includes(actor);
         this.gravity = 13.4;
         let v;
         switch (actor) {
@@ -24,6 +25,9 @@ export class Ability {
             case "rabbit": v = [2.26, 1.66, 0.72, 1.22, 0.94]; break;
             case "panda": v = [1.48, 0.76, 0.87, 0.82, 0.79]; break;
             case "football": v = [2.83, 1.19, 0.95, 1.04, 1.17]; break;
+            case "soccer": v = [3.09, 1.31, 0.93, 1.09, 1.21]; break;
+            case "silk": v = [2.69, 1.69, 1.01, 1.73, 1.14]; break;
+            case "jet": v = [2.53, 1.34, 0.92, 1.21, 1.04]; break;
             case "ninja": v = [2.95, 1.62, 1.02, 1.55, 1.15]; break;
             case "astronaut": v = [1.68, 1.2, 0.89, 0.94, 0.87]; break;
             case "robot": case "knight": case "firefighter": v = [1.84, 1.0, 0.9, 0.97, 0.91]; break;
@@ -396,7 +400,8 @@ export class Curiosity {
             if (leap) {
                 const beyond = this.familiarity(base, leap.end, time, h);
                 const momentum = leap.side === facing ? 0.42 : -0.16;
-                const affinity = a.actor === "football" || a.actor === "ninja" ? 0.62 : adventurous ? 0.36 : 0.09;
+                const affinity =
+                    playsBall(a.actor) || a.actor === "ninja" || a.actor === "silk" ? 0.62 : adventurous ? 0.36 : 0.09;
                 const bonus = momentum + affinity + 1.89 * luck - 0.45 - 0.62 * (1 - energy);
                 const leverage = value + bonus - 0.53 * beyond - 0.162 * away;
                 plans.push([leverage, leap]);
@@ -409,7 +414,7 @@ export class Curiosity {
             let score = value + this.next() * 1.13 - cost;
             if (facing * plan.side > 0) score += 0.24;
             if (away < 0.59) score -= 0.53;
-            if (a.actor === "football" && plan.intent === "jump") score += Math.min(0.52, away * 0.25);
+            if (playsBall(a.actor) && plan.intent === "jump") score += Math.min(0.52, away * 0.25);
             if (plan.intent === "climb") score += adventurous ? 0.62 : 0.32;
             plans.push([score, plan]);
         }

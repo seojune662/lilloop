@@ -182,8 +182,110 @@ ol {
   cursor: pointer;
 }
 
-.cat-switch:hover {
+.cat-switch:hover,
+.cat-switch[aria-expanded="true"] {
   background: var(--well);
+}
+
+/* What the character's menu lets down: who it is, how big, and whether it
+   is out. Ordinary controls, in the system's own look. */
+
+.menubar-extras {
+  position: relative;
+}
+
+.cat-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  width: 15.5rem;
+  max-width: calc(100vw - 1.5rem);
+  padding: 0.75rem 0.875rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.12);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.cat-who {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cat-who legend,
+.cat-size > span {
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.cat-who legend {
+  margin-bottom: 0.25rem;
+}
+
+.cat-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline: -0.375rem;
+  padding: 0.3125rem 0.375rem;
+  border-radius: 6px;
+}
+
+.cat-pick:hover {
+  background: var(--well);
+}
+
+.cat-pick input,
+.cat-size input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.cat-size {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 2.25em;
+  align-items: center;
+  gap: 0.625rem;
+  margin-top: 0.625rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.cat-size input {
+  width: 100%;
+}
+
+.cat-size output {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cat-rest {
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.4375rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--ground);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cat-rest:hover {
+  background: var(--well);
+}
+
+.cat-hint {
+  margin-top: 0.625rem;
+  color: var(--muted);
+  font-size: 0.75rem;
 }
 
 /* Two languages, one of them the page being read. */
@@ -305,10 +407,12 @@ ol {
   background: var(--mark);
 }
 
-/* The page's cat. It is drawn over the writing and under everything that
-   can be pressed, and it never takes a click. */
+/* The page's character. It goes about the whole window, drawn over the
+   writing and under everything that can be pressed. It takes no click of
+   its own: the page hears a press on it and moves it. */
 
-.cat {
+.cat,
+.cat-toy {
   position: fixed;
   left: 0;
   top: 0;
@@ -317,17 +421,48 @@ ol {
   will-change: transform;
 }
 
-main a {
+.cat-toy {
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.25));
+}
+
+/* In the hand, or thrown, it is in front of everything. */
+
+.cat.cat-up {
+  z-index: 40;
+}
+
+/* The part of it that is passing the bar along the top, drawn in the bar:
+   over the glass, under the bar's own controls. */
+
+.cat-over {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+main a,
+.footer a {
   position: relative;
   z-index: 6;
 }
 
-/* The bar along the bottom: who makes this, and the three documents. On
-   the first page it is the floor the cat stands on. */
+.cat-near {
+  cursor: grab;
+}
+
+.cat-held,
+.cat-held * {
+  cursor: grabbing !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The bar along the bottom: who makes this, and the three documents. */
 
 .footer {
-  position: relative;
-  z-index: 7;
   border-top: 1px solid var(--line);
   background: var(--ground);
   color: var(--muted);
@@ -549,7 +684,10 @@ main a {
 
 @media print {
   .cat,
+  .cat-over,
+  .cat-toy,
   .cat-switch,
+  .cat-panel,
   .lang {
     display: none;
   }

@@ -2,8 +2,9 @@
 // stood on, and the connected stretches of their top edges.
 //
 // A line-for-line port of the app's Swift (LoopCore: Placement, PlaySpace,
-// Terrain, Playfield, ScreenElement). Coordinates are points with y up, as
-// in AppKit. Nothing here knows about the page: see stage.js for that.
+// Terrain, Playfield, ScreenElement, PlayPole). Coordinates are points with
+// y up, as in AppKit. Nothing here knows about the page: see stage.js for
+// that.
 
 export const point = (x, y) => ({ x, y });
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -69,6 +70,20 @@ export class Rect {
         if (this.isNull || r.isNull) return false;
         return this.minX < r.maxX && r.minX < this.maxX && this.minY < r.maxY && r.minY < this.maxY;
     }
+    /// The part in both. Sharing only an edge leaves a rectangle of no
+    /// width or height, not the null one.
+    intersection(r) {
+        if (this.isNull || r.isNull) return Rect.null;
+        const x = Math.max(this.minX, r.minX), y = Math.max(this.minY, r.minY);
+        const w = Math.min(this.maxX, r.maxX) - x, h = Math.min(this.maxY, r.maxY) - y;
+        return w < 0 || h < 0 ? Rect.null : new Rect(x, y, w, h);
+    }
+    union(r) {
+        if (this.isNull) return r;
+        if (r.isNull) return this;
+        const x = Math.min(this.minX, r.minX), y = Math.min(this.minY, r.minY);
+        return new Rect(x, y, Math.max(this.maxX, r.maxX) - x, Math.max(this.maxY, r.maxY) - y);
+    }
 }
 
 /// A shape with a kind and no content: there is no title, value or text.
@@ -102,7 +117,10 @@ export class ScreenElement {
 }
 
 export class Landmarks {
-    constructor({ window, buttons = [], boxes = [], blocked = [], source = 0, number = null, covers = [], elements = [] }) {
+    constructor({
+        window, buttons = [], boxes = [], blocked = [], source = 0, number = null, covers = [], elements = [],
+        uprights = [],
+    }) {
         this.window = window;
         this.buttons = buttons;
         this.boxes = boxes;
@@ -111,13 +129,95 @@ export class Landmarks {
         this.number = number;
         this.covers = covers;
         this.elements = elements;
+        /// Drawn vertical dividers. They can be gripped or hit, never
+        /// landed on.
+        this.uprights = uprights.filter(
+            (r) => isFinite(r.minX) && isFinite(r.minY) && isFinite(r.maxY) && r.w >= 0.4 && r.w <= 12 && r.h >= 28 &&
+                r.h >= 6 * r.w && window.intersects(r)).slice(0, 96);
     }
     eq(o) {
         const same = (a, b) => a.length === b.length && a.every((r, i) => r.eq(b[i]));
         return this.window.eq(o.window) && this.source === o.source && this.number === o.number &&
             same(this.buttons, o.buttons) && same(this.boxes, o.boxes) && same(this.blocked, o.blocked) &&
-            same(this.covers, o.covers) && this.elements.length === o.elements.length &&
+            same(this.covers, o.covers) && same(this.uprights, o.uprights) &&
+            this.elements.length === o.elements.length &&
             this.elements.every((e, i) => e.kind === o.elements[i].kind && e.rect.eq(o.elements[i].rect));
+    }
+    /// The dividers as far as they can be seen. Gaps are kept: two strokes
+    /// in a line with something between them cannot be climbed as one
+    /// pole, or bounce a ball in the gap.
+    visibleUprights(screen) {
+        if (!this.uprights.length) return [];
+        const view = this.window.intersection(screen);
+        if (view.isNull) return [];
+        const obstructions = [...this.covers, ...this.blocked, ...this.buttons];
+        for (const item of this.elements) {
+            if (item.kind === "field" || item.kind === "slider" || item.kind === "button") obstructions.push(item.rect);
+        }
+        const parts = [];
+        for (const line of this.uprights) {
+            if (!(isFinite(line.minX) && isFinite(line.maxX) && isFinite(line.minY) && isFinite(line.maxY) &&
+                line.h >= 4 * line.w && line.w <= 24)) {
+                continue;
+            }
+            const inside = line.intersection(view);
+            if (inside.isNull || !(inside.h >= 24 && inside.w >= 0.35)) continue;
+            let spans = [inside];
+            for (const cover of obstructions) {
+                if (!cover.intersects(inside)) continue;
+                spans = spans.flatMap((area) => {
+                    if (!cover.intersects(area)) return [area];
+                    const kept = [];
+                    if (cover.minY - area.minY >= 24) {
+                        kept.push(new Rect(area.minX, area.minY, area.w, cover.minY - area.minY));
+                    }
+                    if (area.maxY - cover.maxY >= 24) {
+                        kept.push(new Rect(area.minX, cover.maxY, area.w, area.maxY - cover.maxY));
+                    }
+                    return kept;
+                });
+                if (!spans.length) break;
+            }
+            for (const span of spans) {
+                // The same divider may be described twice. Keep a single
+                // face for that pair.
+                const i = parts.findIndex(
+                    (part) => Math.abs(part.midX - span.midX) <= 3 &&
+                        Math.min(part.maxY, span.maxY) > Math.max(part.minY, span.minY));
+                if (i >= 0) parts[i] = parts[i].union(span);
+                else parts.push(span);
+            }
+        }
+        return parts;
+    }
+}
+
+/// One visible stretch of a divider, and the window it is drawn in.
+export class PlayPole {
+    constructor(rect, map) {
+        this.rect = rect;
+        this.source = map.source;
+        this.number = map.number;
+        this.window = map.window;
+    }
+    get x() {
+        return this.rect.midX;
+    }
+    /// The same stretch after the stage was read again: moved with its
+    /// window, close to where it was and still under the grip.
+    match(world, grip) {
+        const h = world.scale;
+        return world.poles.find((line) => {
+            if (!(this.source === line.source && this.number === line.number)) return false;
+            const dy = line.window.maxY - this.window.maxY;
+            if (!(Math.abs(line.x - this.x) < 0.23 * h && Math.abs(dy) < 0.23 * h &&
+                Math.abs((line.x - line.window.minX) - (this.x - this.window.minX)) < Math.max(5, 0.07 * h) &&
+                Math.min(this.rect.maxY + dy, line.rect.maxY) - Math.max(this.rect.minY + dy, line.rect.minY) > 0.2 * h)) {
+                return false;
+            }
+            if (!grip) return true;
+            return grip.y + dy >= line.rect.minY && grip.y + dy <= line.rect.maxY;
+        }) ?? null;
     }
 }
 
@@ -397,6 +497,7 @@ export class Playfield {
         this.terrain = world;
         this.rails = rails;
         this.byID = indices;
+        this.poles = world.maps.flatMap((map) => map.visibleUprights(screen).map((r) => new PlayPole(r, map)));
     }
     get ground() {
         return this.rails[0];

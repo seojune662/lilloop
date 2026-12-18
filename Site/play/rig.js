@@ -3,97 +3,12 @@
 // only input is one set of joints, worked out here from the live motion.
 // Lengths are body lengths, angles are radians.
 
+import {
+    Bone, Skeleton, angleDown, apply, cloth, ease, f32, identity, len2, mix, mix2, mul, mul2, rx, ry, rz, sat, sub2,
+    add2, tail, turned,
+} from "./skeleton.js";
+
 const { sin, cos, sqrt, min, max, abs, PI } = Math;
-const f32 = Math.fround;
-const sat = (v) => min(1, max(0, v));
-const ease = (v) => {
-    const t = sat(v);
-    return t * t * (3 - 2 * t);
-};
-const mix = (a, b, t) => a + (b - a) * t;
-const mix2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-const add2 = (a, b) => [a[0] + b[0], a[1] + b[1]];
-const sub2 = (a, b) => [a[0] - b[0], a[1] - b[1]];
-const mul2 = (a, b) => [a[0] * b[0], a[1] * b[1]];
-const len2 = (a) => Math.hypot(a[0], a[1]);
-const angleDown = (p) => Math.atan2(p[0], -p[1]);
-const turned = (p, angle) => {
-    const s = sin(angle), c = cos(angle);
-    return [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
-};
-
-// Rotations as nine numbers, one column after another.
-const rx = (a) => [1, 0, 0, 0, cos(a), sin(a), 0, -sin(a), cos(a)];
-const ry = (a) => [cos(a), 0, -sin(a), 0, 1, 0, sin(a), 0, cos(a)];
-const rz = (a) => [cos(a), sin(a), 0, -sin(a), cos(a), 0, 0, 0, 1];
-const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-function mul(a, b) {
-    const out = new Array(9);
-    for (let c = 0; c < 3; c++) {
-        for (let r = 0; r < 3; r++) {
-            out[c * 3 + r] = a[r] * b[c * 3] + a[3 + r] * b[c * 3 + 1] + a[6 + r] * b[c * 3 + 2];
-        }
-    }
-    return out;
-}
-const apply = (m, v) => [
-    m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2],
-    m[2] * v[0] + m[5] * v[1] + m[8] * v[2],
-];
-
-export const Bone = {};
-[
-    "trunk", "pelvis", "neck", "head", "earL", "earR", "nose", "pad", "ball", "gear",
-    "thighL", "thighR", "calfL", "calfR", "shinL", "shinR", "footL", "footR",
-    "armL", "armR", "elbowL", "elbowR", "wristL", "wristR", "handL", "handR",
-    "wingL", "wingR", "tipL", "tipR",
-    ...Array.from({ length: 12 }, (_, i) => `tail${i}`), ...Array.from({ length: 17 }, (_, i) => `cloth${i}`),
-].forEach((name, i) => (Bone[name] = i));
-export const BONES = 59;
-const cloth = Array.from({ length: 17 }, (_, i) => Bone.cloth0 + i);
-const tail = Array.from({ length: 12 }, (_, i) => Bone.tail0 + i);
-
-/// Sixteen numbers a joint: three axes and where it is. The fourth number
-/// of the last is how brightly that part is lit.
-export class Skeleton {
-    constructor(motion) {
-        this.joints = new Float32Array(BONES * 16);
-        for (let i = 0; i < BONES; i++) {
-            this.joints.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], i * 16);
-        }
-        this.view = ry(-f32(motion.heading));
-    }
-    place(bone, at, rot = identity, scale = [1, 1, 1], gain = 1) {
-        const r = mul(this.view, rot), o = apply(this.view, at), j = this.joints, k = bone * 16;
-        j[k] = r[0] * scale[0]; j[k + 1] = r[1] * scale[0]; j[k + 2] = r[2] * scale[0]; j[k + 3] = 0;
-        j[k + 4] = r[3] * scale[1]; j[k + 5] = r[4] * scale[1]; j[k + 6] = r[5] * scale[1]; j[k + 7] = 0;
-        j[k + 8] = r[6] * scale[2]; j[k + 9] = r[7] * scale[2]; j[k + 10] = r[8] * scale[2]; j[k + 11] = 0;
-        j[k + 12] = o[0]; j[k + 13] = o[1]; j[k + 14] = o[2]; j[k + 15] = gain;
-    }
-    flat(bone, at, z, angle = 0, span = 1, gain = 1) {
-        this.place(bone, [at[0], at[1], z], rz(angle), [1, span, 1], gain);
-    }
-    length(bone, a, b, z, rest, gain = 1) {
-        const d = sub2(b, a);
-        this.flat(bone, a, z, angleDown(d), max(0.52, min(1.2, len2(d) / max(0.001, rest))), gain);
-    }
-    /// Two links and a knee or an elbow, bent to the side given.
-    static hinge(a, b, l1, l2, pole) {
-        const delta = sub2(b, a);
-        const length = max(0.0001, len2(delta));
-        const axis = [delta[0] / length, delta[1] / length];
-        // A limb pulled to its full length locks, and the joint then snaps
-        // sideways as it unlocks. The last part of the reach is taken up
-        // gradually, so a knee keeps a little bend.
-        const full = l1 + l2, soft = 0.035 * full, firm = full - soft;
-        const reach = length > firm ? firm + soft * (1 - Math.exp((firm - length) / soft)) : length;
-        const d = min(full - 0.00001, max(abs(l1 - l2) + 0.00001, reach));
-        const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
-        const y = sqrt(max(0, l1 * l1 - x * x)) * pole;
-        const k = x * length / d;
-        return [a[0] + axis[0] * k - axis[1] * y, a[1] + axis[1] * k + axis[0] * y];
-    }
-}
 
 /// A periodic contact, not a list of poses. While planted the paw travels
 /// backwards at exactly ground speed. Released, it follows a recovery arc
@@ -113,12 +28,18 @@ const blendFall = (a, b, f) => ({
     airborne: mix(a.airborne, b.airborne, f),
 });
 
+/// A sum as the app has it, in single precision. For the count of strides
+/// and its angle, which grow: after a few hundred strides the rounding of
+/// `cycles + 0.42` moves a paw by more than anything else in the pose
+/// differs, and a folded leg turns that into a visible angle at the knee.
+const plus = (a, b) => f32(a + f32(b));
+
 /// What every kind of body reads from the motion.
 function drive(m, speed) {
     const d = {};
     d.t = f32(m.seconds);
     d.cycles = f32(m.stride % 1024);
-    d.phase = d.cycles * 2 * PI;
+    d.phase = f32(d.cycles * 2 * f32(PI));
     d.pace = f32(m.pace);
     d.run = sat(f32(m.speed) / speed);
     d.grip = f32(m.grip);
@@ -150,6 +71,10 @@ function drive(m, speed) {
 }
 
 /// Measured on the photograph of each animal, from its top left corner.
+/// `supple` is how far its back folds and opens when it gathers itself, and
+/// `pinna` where its ears stand on the skull. An animal without one has its
+/// ears made by its cast member, and one with no tail points has no tail the
+/// rig moves.
 const studies = {
     tabby: {
         size: 0.69, aspect: 1.765, hip: [0.344, 0.431], shoulder: [0.729, 0.438], ear: [0.839, 0.265],
@@ -157,6 +82,24 @@ const studies = {
         tail: [[0.293, 0.304], [0.241, 0.361], [0.197, 0.577], [0.157, 0.709], [0.089, 0.789], [0.014, 0.795]],
         paws: [[0.327, 0.947], [0.744, 0.947]], thickness: 1, step: 1.26, speed: 2.76, supple: 1, cat: true,
         pinna: { low: 0.866, high: 0.945, base: 0.16, spread: 0.065, lean: 0.283 },
+    },
+    corgi: {
+        size: 0.714, aspect: 1.519, hip: [0.139, 0.562], shoulder: [0.623, 0.575], ear: [0.765, 0.395],
+        backStart: 0.01, backEnd: 0.804, tail: [],
+        paws: [[0.095, 0.955], [0.651, 0.957]], thickness: 1.2, step: 1.13, speed: 2.54, supple: 0.6, cat: false,
+        pinna: { low: 0.717, high: 0.822, base: 0.259, spread: 0.065, lean: 0.34 },
+    },
+    panda: {
+        size: 0.705, aspect: 1.763, hip: [0.17, 0.475], shoulder: [0.587, 0.444], ear: [0.774, 0.343],
+        backStart: 0.008, backEnd: 0.821, tail: [],
+        paws: [[0.206, 0.925], [0.687, 0.92]], thickness: 2.12, step: 0.79, speed: 1.48, supple: 0.4, cat: false,
+    },
+    raccoon: {
+        size: 0.681, aspect: 1.866, hip: [0.323, 0.42], shoulder: [0.626, 0.422], ear: [0.771, 0.234],
+        backStart: 0.143, backEnd: 0.853,
+        tail: [[0.244, 0.366], [0.166, 0.483], [0.102, 0.613], [0.053, 0.807], [0.042, 0.931]],
+        paws: [[0.303, 0.923], [0.643, 0.933]], thickness: 1.29, step: 1.13, speed: 2.54, supple: 0.75, cat: false,
+        pinna: { low: 0.761, high: 0.864, base: 0.147, spread: 0.071, lean: 0.33 },
     },
 };
 
@@ -229,7 +172,7 @@ export class Quadruped {
         // Gathered once a stride, after the front legs leave the ground
         // and the hind legs swing under; opened as the hind legs push off.
         // A crouch and a landing fold the back, a leap opens it.
-        const gather = cos(d.phase - 2.07);
+        const gather = cos(plus(d.phase, -2.07));
         const fold =
             supple * (0.3 * gallop * go * gather + 0.028 * (1 - gallop) * go * sin(2 * d.phase)) +
             supple * (0.24 * max(0, d.load) + 0.15 * sit - 0.2 * d.air * d.stretch - 0.12 * pull) + 0.012 * d.breath;
@@ -238,9 +181,16 @@ export class Quadruped {
         const archAngle = (x) => -fold * max(-limit, min(limit, x)) / half;
         const archPoint = (x) => {
             const inside = max(-limit, min(limit, x));
-            const k = fold / half;
+            const k = f32(fold / half);
+            // The app works in single precision, where the cosine of a
+            // slight bend is one of a few numbers just under one. That
+            // makes the height of the back it gives coarse, by several
+            // parts in a hundred thousand, and a tail near the ground
+            // curls by ten times as much. The same rounding here keeps the
+            // two alike.
             const p = abs(k) < 0.0001
-                ? [inside, -0.5 * k * inside * inside] : [sin(k * inside) / k, (cos(k * inside) - 1) / k];
+                ? [inside, -0.5 * k * inside * inside]
+                : [sin(k * inside) / k, (f32(cos(f32(k * f32(inside)))) - 1) / k];
             const beyond = x - inside;
             if (beyond !== 0) {
                 const a = archAngle(x);
@@ -308,7 +258,7 @@ export class Quadruped {
             let last = [first[0], first[1], 0];
             tail.forEach((bone, i) => {
                 const t = i / tail.length;
-                const wave = 0.34 * sin(2.9 * d.t - 4.4 * t) + 0.19 * sin(d.phase - 3.1 * t) * go;
+                const wave = 0.34 * sin(2.9 * d.t - 4.4 * t) + 0.19 * sin(plus(d.phase, -3.1 * t)) * go;
                 const up = s.cat ? 0.73 * (1 - 0.83 * go) : 0;
                 const pelvis = bank - pitch + 0.6 * archAngle(-half);
                 // The far end of a tail is late: it hangs below a rising
@@ -335,8 +285,8 @@ export class Quadruped {
                 const z = side * (front ? 0.083 : 0.076) * sqrt(s.thickness);
                 const duty = mix(0.57, 0.279, d.run);
                 const rise = (0.073 + 0.069 * d.run) * (front ? 0.94 : 1);
-                const walk = footfall(d.cycles + (near ? 0 : 0.5) + (front ? 0 : 0.42), duty, stride, rise);
-                const bound = footfall(d.cycles + (near ? 0 : 0.145) + (front ? 0 : 0.48), duty, stride, rise);
+                const walk = footfall(plus(plus(d.cycles, near ? 0 : 0.5), front ? 0 : 0.42), duty, stride, rise);
+                const bound = footfall(plus(plus(d.cycles, near ? 0 : 0.145), front ? 0 : 0.48), duty, stride, rise);
                 const footstep = blendFall(walk, bound, gallop);
                 const rest = (front ? s.shoulder[0] - this.pivot[0] : s.hip[0] - this.pivot[0]) * units[0];
                 const center = rest * (0.6 + 0.4 * d.stance) + side * 0.029 * (1 - go);
@@ -348,7 +298,7 @@ export class Quadruped {
                     rootJoint[1] - 0.168 + sign * high * 0.128 + 0.041 * side * d.lead + 0.046 * (1 - d.stance),
                 ];
                 toe = mix2(toe, flying, d.air);
-                const cycle = sin(d.phase + (near ? 0 : PI));
+                const cycle = sin(plus(d.phase, near ? 0 : PI));
                 const target = near ? d.hand : d.other;
                 const rim = target[1];
                 let planted;

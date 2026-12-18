@@ -1,9 +1,11 @@
 // What a character does with a thing besides standing on it: stare at it,
-// pat it, swat at it, sit down on it, or take it as a hurdle. A port of the
-// app's Swift (LoopCore: Interest). It adds nothing to how a body moves. It
-// asks the same simulation to walk a few steps or to stand still a while,
-// and tells the motor what the paw, the seat and the eyes are doing.
+// pat it, swat at it, sit down on it, or take it as a hurdle. And what it
+// does with a moment to itself: a turn of its own. A port of the app's
+// Swift (LoopCore: Interest). It adds nothing to how a body moves. It asks
+// the same simulation to walk a few steps or to stand still a while, and
+// tells the motor what the paw, the seat and the eyes are doing.
 
+import { repertoire } from "./antics.js";
 import { Rect, distance, groundID } from "./field.js";
 import { Curiosity, draw, isBird, isCat, makeAim, wearsGear } from "./planner.js";
 
@@ -24,10 +26,12 @@ export class Temper {
         } else if (actor === "original" || wearsGear(actor)) {
             this.dangles = true;
             switch (actor) {
-                case "football": v = [0.2, 0.06, 0.5, 0.65, 0.2, 6]; break;
-                case "ninja": v = [0.2, 0.08, 0.35, 0.7, 0.2, 6]; break;
+                case "football": case "soccer": v = [0.2, 0.06, 0.5, 0.65, 0.2, 6]; break;
+                case "silk": case "ninja": v = [0.2, 0.08, 0.35, 0.7, 0.2, 6]; break;
                 case "robot": v = [0.4, 0.4, 0.3, 0.15, 0.15, 5]; break;
-                case "astronaut": case "knight": case "firefighter": v = [0.3, 0.2, 0.4, 0.25, 0.15, 5.5]; break;
+                case "jet": case "astronaut": case "knight": case "firefighter":
+                    v = [0.3, 0.2, 0.4, 0.25, 0.15, 5.5];
+                    break;
                 default:
                     v = stage === "toddler" || stage === "child" ? [0.55, 0.5, 0.2, 0.15, 0.2, 5]
                         : stage === "senior" ? [0.35, 0.12, 0.6, 0.03, 0.1, 6]
@@ -89,11 +93,11 @@ function find(subject, world) {
             Math.abs(r.w - subject.w) < 6) ?? null;
 }
 /// A reading of the same edge may differ by a point from the last.
-function same(now, base) {
-    if (base.id.key === now.rail.key) return true;
+function same(rail, anchor, base) {
+    if (base.id.key === rail.key) return true;
     const frame = base.perch?.frame;
-    if (!frame || now.rail.key === groundID.key) return false;
-    return base.id.kind === now.rail.kind && distance(frame.origin, now.anchor) < 3;
+    if (!frame || rail.key === groundID.key) return false;
+    return base.id.kind === rail.kind && distance(frame.origin, anchor) < 3;
 }
 /// Whether the side of a box stands between two places on an edge, low
 /// enough to be walked into rather than passed in front of.
@@ -120,7 +124,8 @@ export class Interest {
         this.tally = new Map();
         this.hurdles = 0;
         this.temper = new Temper(actor, stage);
-        this.state = BigInt.asUintN(64, BigInt(seed)) ^ 0x6c62272e07bb0142n;
+        const big = BigInt.asUintN(64, BigInt(seed));
+        this.state = big ^ 0x6c62272e07bb0142n;
         this.rested = 0;
         this.sprung = 0;
         this.seated = 0;
@@ -132,10 +137,33 @@ export class Interest {
         this.runUp = null;
         this.headed = null;
         this.sought = 0;
+        /// A turn of the character's own, in progress. See antics.js.
+        this.turn = null;
+        this.repertoire = repertoire(actor);
+        /// Off until asked for, like `enabled`.
+        this.playful = false;
+        /// Whether the visitor allows the rude ones.
+        this.cheeky = false;
+        this.turns = 0;
+        this.grown = actor !== "original" || stage === "adult" || stage === "midlife" || stage === "senior";
+        /// Turns draw their own numbers, so that everything else a session
+        /// does is decided the same with or without them.
+        this.luck = big ^ 0x2545f4914f6cdd1dn;
+        this.amused = 2.5 + 3.5 * Number(big % 1000n) / 1000;
+        this.lastTurn = null;
+        /// The turn it means to do once it stands where there is room.
+        this.staged = null;
+        /// When the visitor last touched it, until it has answered.
+        this.poked = null;
     }
     next() {
         const [s, v] = draw(this.state);
         this.state = s;
+        return v;
+    }
+    chance() {
+        const [s, v] = draw(this.luck);
+        this.luck = s;
         return v;
     }
     familiar(rect, time) {
@@ -177,11 +205,19 @@ export class Interest {
         const h = world.scale, t = this.temper;
         const arrived = this.place !== base.id.key;
         this.place = base.id.key;
+        const show = this.turn;
+        if (show) {
+            // Asked again in the middle of a turn. Carry on with it.
+            if (time < show.ends - 0.05 && same(show.rail, show.anchor, base) && Math.abs(p.x - show.spot.x) < 0.2 * h) {
+                return { stay: Math.min(show.ends - time, glance), face: show.face };
+            }
+            this.endTurn(time);
+        }
         const now = this.current;
         if (now) {
             // Asked again in the middle of it. Carry on if the thing is
             // still there.
-            if (time < now.ends - 0.05 && same(now, base) && Math.abs(p.x - now.spot.x) < 0.2 * h &&
+            if (time < now.ends - 0.05 && same(now.rail, now.anchor, base) && Math.abs(p.x - now.spot.x) < 0.2 * h &&
                 (now.act === "sit" || find(now.subject, world) != null)) {
                 return { stay: Math.min(now.ends - time, glance), face: now.face };
             }
@@ -207,6 +243,8 @@ export class Interest {
                 }
             }
         }
+        const own = this.perform("idle", p, base, facing, height, energy, world, time, body);
+        if (own) return own;
         if (!(energy > 0.3)) return null;
         if (t.hurdles > 0 && time >= this.sprung) {
             // Having backed off for a run-up, it goes. Otherwise it is a
@@ -292,6 +330,136 @@ export class Interest {
             default:
                 return null;
         }
+    }
+
+    // Turns of its own.
+
+    fits(antic, occasion, base, p, height, energy, world) {
+        if (!(antic.occasion === occasion && (!antic.cheeky || (this.cheeky && this.grown)) &&
+            energy >= antic.energy[0] && energy <= antic.energy[1] && base.high - base.low >= antic.room * height &&
+            world.top - p.y >= antic.headroom * height)) {
+            return false;
+        }
+        if (antic.seated && this.temper.dangles) {
+            // Legs go over the edge, as when it sits down for a rest.
+            const under = world.impact({ x: p.x, y: base.y - 1 }, { x: p.x, y: world.ground.y }, base.id);
+            if (!(base.y - (under ? under[0].y : world.ground.y) >= 0.3 * height)) return false;
+        }
+        return true;
+    }
+    /// Picks a turn for the occasion and begins it, or sets out for the
+    /// place on this edge where there is room for it.
+    perform(occasion, p, base, facing, height, energy, world, time, body) {
+        const all = this.repertoire.antics;
+        if (!(this.playful && this.turn == null && all.length)) return null;
+        const h = world.scale;
+        const plan = this.staged;
+        if (plan) {
+            this.staged = null;
+            if (plan.rail === base.id.key && time < plan.until && Math.abs(p.x - plan.spot) < 0.2 * h &&
+                this.fits(all[plan.index], all[plan.index].occasion, base, p, height, energy, world)) {
+                return this.start(plan.index, p, base, facing, time);
+            }
+        }
+        if (occasion === "idle") {
+            if (!(time >= this.amused)) return null;
+            if (!(this.chance() < this.repertoire.eagerness)) {
+                this.amused = time + 1 + 2 * this.chance();
+                return null;
+            }
+        } else if (this.chance() >= this.repertoire.answers) {
+            return null;
+        }
+        let total = 0;
+        const choices = [];
+        all.forEach((antic, i) => {
+            if (!this.fits(antic, occasion, base, p, height, energy, world)) return;
+            // Not the same one twice running when there is another.
+            const weight = antic.weight * (i === this.lastTurn ? 0.12 : 1);
+            if (!(weight > 0)) return;
+            total += weight;
+            choices.push({ index: i, upTo: total });
+        });
+        if (!choices.length) {
+            if (occasion === "idle") this.amused = time + 2;
+            return null;
+        }
+        const pick = this.chance() * total;
+        const index = (choices.find((c) => pick < c.upTo) ?? choices[choices.length - 1]).index;
+        const half = Math.min(all[index].room * height, base.high - base.low) / 2;
+        const spot = Math.min(base.high - half, Math.max(base.low + half, p.x));
+        if (Math.abs(spot - p.x) > 0.1 * h) {
+            this.staged = { index, rail: base.id.key, spot, until: time + 5 };
+            return {
+                go: makeAim({
+                    edge: base, end: base.point(spot), launchX: spot, side: spot > p.x ? 1 : -1, lift: 0,
+                    pace: body.run * 0.6, intent: "trot",
+                }),
+            };
+        }
+        return this.start(index, p, base, facing, time);
+    }
+    start(index, p, base, facing, time) {
+        const antic = this.repertoire.antics[index];
+        const length = antic.seconds[0] + (antic.seconds[1] - antic.seconds[0]) * this.chance();
+        this.turn = {
+            index, antic, began: time, ends: time + length, seed: this.chance(), face: facing, rail: base.id,
+            spot: { ...p }, anchor: base.perch ? base.perch.frame.origin : { x: 0, y: 0 },
+        };
+        this.turns += 1;
+        this.lastTurn = index;
+        this.poked = null;
+        return { stay: Math.min(length, glance), face: facing };
+    }
+    endTurn(time) {
+        if (!this.turn) return;
+        this.turn = null;
+        const [lo, hi] = this.repertoire.lull;
+        this.amused = time + lo + (hi - lo) * this.chance();
+        // The body takes a moment to come back to itself.
+        this.rested = Math.max(this.rested, time + 0.6);
+    }
+    /// The visitor has touched it. What it was doing for itself stops, and
+    /// it may have an answer once it has looked round.
+    poke(time) {
+        if (!this.playful) return;
+        if (this.turn && this.turn.antic.occasion !== "poked") this.endTurn(time);
+        this.poked = time;
+    }
+    get isReacting() {
+        return this.turn != null && this.turn.antic.occasion === "poked";
+    }
+    /// Asked before anything else is considered: a turn in answer to the
+    /// visitor.
+    react(p, base, facing, height, energy, world, time, body) {
+        if (!this.playful) return null;
+        const now = this.turn;
+        if (now && now.antic.occasion === "poked") {
+            if (time < now.ends - 0.05 && same(now.rail, now.anchor, base) && Math.abs(p.x - now.spot.x) < 0.2 * world.scale) {
+                return { stay: Math.min(now.ends - time, glance), face: now.face };
+            }
+            this.endTurn(time);
+        }
+        const waiting = this.staged != null && this.repertoire.antics[this.staged.index].occasion === "poked";
+        if (!(waiting || this.poked != null)) return null;
+        if (this.poked != null) {
+            const at = this.poked;
+            this.poked = null;
+            if (!(time - at < 4)) return null;
+        }
+        if (!(this.turn == null && this.current == null)) return null;
+        return this.perform("poked", p, base, facing, height, energy, world, time, body);
+    }
+    /// A turn by name, now, whatever the odds. Returns how long it lasts,
+    /// or null when there is none of that name.
+    beginTurn(name, p, base, facing, time) {
+        const index = this.repertoire.antics.findIndex((a) => a.name === name);
+        if (index < 0) return null;
+        if (this.current) this.finish(time, false);
+        this.turn = null;
+        this.staged = null;
+        this.start(index, p, base, facing, time);
+        return this.turn.ends - this.turn.began;
     }
 
     sit(p, base, facing, height, energy, world, time, sure = false) {
@@ -621,9 +789,29 @@ export class Interest {
 
     /// Ends what the world has moved away from, and gives the motor the
     /// seat, the paw and the eyes for this step. Returns where to look.
-    drive(motor, foot, height, support, busy, time) {
+    drive(motor, foot, height, support, busy, pressed, time) {
         motor.seat = 0;
         motor.reach = 0;
+        motor.show = null;
+        motor.front = false;
+        const show = this.turn;
+        if (show) {
+            // A glance from the visitor does not stop a turn. Being called
+            // away does, and so does the ground going from under it.
+            const moved = support ? !same(show.rail, show.anchor, support) : true;
+            if (time >= show.ends || pressed || moved || Math.abs(foot.x - show.spot.x) >= 0.22 * height + 4 ||
+                Math.abs(foot.y - show.spot.y) >= 3) {
+                this.endTurn(time);
+            } else {
+                motor.show = { index: show.index, name: show.antic.name, length: show.ends - show.began, seed: show.seed };
+                motor.front = show.antic.facesViewer;
+                if (show.antic.seated) {
+                    // Up again a moment before leaving.
+                    motor.seat = ease((show.ends - time) / 0.35);
+                }
+                return null;
+            }
+        }
         const now = this.current;
         if (!now) return null;
         if (!(time < now.ends)) {
@@ -631,7 +819,7 @@ export class Interest {
             return null;
         }
         const base = support;
-        if (!(!busy && base && same(now, base) && Math.abs(foot.x - now.spot.x) < 0.22 * height + 4 &&
+        if (!(!busy && base && same(now.rail, now.anchor, base) && Math.abs(foot.x - now.spot.x) < 0.22 * height + 4 &&
             Math.abs(foot.y - now.spot.y) < 3 &&
             distance(base.perch ? base.perch.frame.origin : { x: 0, y: 0 }, now.anchor) < 3)) {
             this.finish(time, false);

@@ -3,10 +3,20 @@
 // in body lengths and seconds.
 
 import { distance, lerp } from "./field.js";
-import { isBird, isCat } from "./planner.js";
+import { Ability, isBird, isCat } from "./planner.js";
+
+/// The length of one step of the dynamics, in seconds.
+export const STEP = 1.0 / 120;
 
 export function liveMotion() {
     return {
+        // The toy is out in the world, not with the body.
+        hasLooseBall: false,
+        // How much of a fetched toy shows between the jaws, the arm or paw
+        // that throws and picks up, and two hands closing on a catch.
+        fetched: 0, ballGesture: 0, catching: 0,
+        // Where a rope is made fast, from the soles, in body lengths.
+        tether: null, thrust: 0,
         seconds: 0, stride: 0, pace: 0,
         lead: 1, // weight on the left or right limb at takeoff
         speed: 0, vertical: 0,
@@ -17,22 +27,44 @@ export function liveMotion() {
         // Sitting down, 0...1, and one paw held out to a point given like
         // `hand`: from the soles, in body lengths.
         sit: 0, touch: 0, touchAt: { x: 0, y: 0 },
+        // A turn of the character's own, while one is on: which entry of
+        // its repertoire, seconds since it began and how many it lasts, a
+        // number fixed for this one performance, and how much of the body
+        // the turn has, 0...1.
+        act: null,
     };
 }
 export const facesRight = (m) => m.heading < Math.PI / 2;
 
+/// Objects belong to the old world. A body that is picked up or put into
+/// a new simulation keeps its pose and lets go of its rope and its toy.
+export function withoutPlayObjects(m) {
+    return { ...m, hasLooseBall: false, fetched: 0, ballGesture: 0, catching: 0, thrust: 0, tether: null };
+}
+
 const scalars = [
-    "seconds", "stride", "pace", "lead", "speed", "vertical", "heading", "gaze", "lean", "load", "air", "grip", "lift",
-    "flutter", "wobble", "tired", "alert", "headLead", "breathOffset", "stance", "sit", "touch",
+    "fetched", "ballGesture", "catching", "thrust", "seconds", "stride", "pace", "lead", "speed", "vertical", "heading",
+    "gaze", "lean", "load", "air", "grip", "lift", "flutter", "wobble", "tired", "alert", "headLead", "breathOffset",
+    "stance", "sit", "touch",
 ];
 export function blendMotion(a, b, f) {
     const out = { ...a };
     for (const key of scalars) out[key] = a[key] + f * (b[key] - a[key]);
+    out.hasLooseBall = f < 0.5 ? a.hasLooseBall : b.hasLooseBall;
+    out.tether = a.tether && b.tether ? lerp(a.tether, b.tether, f) : f < 0.5 ? a.tether : b.tether;
     out.hand = lerp(a.hand, b.hand, f);
     if (a.otherHand != null || b.otherHand != null) {
         out.otherHand = lerp(a.otherHand ?? a.hand, b.otherHand ?? b.hand, f);
     }
     out.touchAt = lerp(a.touchAt, b.touchAt, f);
+    if (a.act && b.act && a.act.index === b.act.index && a.act.seed === b.act.seed) {
+        out.act = {
+            ...a.act, time: a.act.time + f * (b.act.time - a.act.time),
+            presence: a.act.presence + f * (b.act.presence - a.act.presence),
+        };
+    } else {
+        out.act = f < 0.5 ? a.act : b.act;
+    }
     return out;
 }
 
@@ -63,6 +95,11 @@ export class MotorControl {
         this.seat = 0;
         this.reach = 0;
         this.reachAt = { x: 0, y: 0 };
+        // The turn being performed, `{index, name, length, seed}`, and
+        // whether the body turns to the screen for it.
+        this.show = null;
+        this.front = false;
+        this.showRate = 0;
         this.pose.heading = right ? 0 : Math.PI;
     }
     /// A landing reaches the body through its legs over a few hundredths
@@ -100,6 +137,27 @@ export class MotorControl {
         pose.sit = unit(pose.sit + this.seatVelocity * dt);
         pose.touchAt = pose.touch < 0.04 ? this.reachAt : lerp(pose.touchAt, this.reachAt, Math.min(1, dt * 26));
         pose.touch = damp(pose.touch, air ? 0 : this.reach, 12);
+        // A turn takes the body over gradually and gives it back the same
+        // way, whether it ends or is interrupted. Its own clock runs on
+        // meanwhile, so that nothing about it is ever cut to.
+        const wanted = air ? null : this.show;
+        let on = pose.act;
+        if (wanted && !(on && on.index === wanted.index && on.seed === wanted.seed)) {
+            on = { index: wanted.index, name: wanted.name, time: 0, length: wanted.length, seed: wanted.seed, presence: 0 };
+            this.showRate = 0;
+        }
+        if (on) {
+            const k = wanted ? 13 : air ? 30 : 15;
+            this.showRate += (k * k * ((wanted ? 1 : 0) - on.presence) - 2 * k * this.showRate) * dt;
+            const presence = unit(on.presence + this.showRate * dt);
+            if (!wanted && presence < 0.003) {
+                on = null;
+                this.showRate = 0;
+            } else {
+                on = { ...on, time: on.time + dt, presence };
+            }
+        }
+        pose.act = on;
         if (air && !this.free) {
             // The last planted foot decides which knee drives upward.
             this.lead = Math.cos((pose.stride - 0.21) * 2 * Math.PI) >= 0 ? -1 : 1;
@@ -147,8 +205,9 @@ export class MotorControl {
         } else {
             pose.stride += traveled / pelvisStep;
         }
-        // A damped turn passes through facing the viewer.
-        const target = this.face > 0 ? 0 : Math.PI;
+        // A damped turn passes through facing the viewer, and stops there
+        // for a turn that is done to the screen.
+        const target = this.front && this.show && !air ? Math.PI / 2 : this.face > 0 ? 0 : Math.PI;
         // The face leads the chest round the turn by a few degrees.
         const k = isCat(body.actor) ? 113 : isBird(body.actor) ? 124 : 99;
         this.spin += dt * (k * (target - pose.heading) - 1.85 * Math.sqrt(k) * this.spin);
@@ -173,5 +232,39 @@ export class MotorControl {
         this.wobbleSpeed += dt * (-135 * pose.wobble - 9 * this.wobbleSpeed - acceleration * this.face * 0.82);
         pose.wobble = Math.max(-0.94, Math.min(0.94, pose.wobble + this.wobbleSpeed * dt));
         this.lastVelocity = v.x;
+    }
+}
+
+/// A body moved by hand still drives the same springs. The pointer,
+/// gravity or a throw supplies the path instead of the planner, and the
+/// pose it is let go with is handed on to the simulation.
+export class MotionGuide {
+    constructor({ actor, stage = "adult", facingRight = true, time, from = null }) {
+        this.body = new Ability(actor, stage);
+        this.control = new MotorControl(facingRight);
+        if (from) this.control.pose = withoutPlayObjects(from);
+        this.last = time - STEP;
+    }
+    /// The pose at `time` of a body moving at `velocity`, in body lengths
+    /// a second. `gap` is how far the soles are above what is under them
+    /// and `hold` a point the hand has hold of, both in body lengths.
+    follow({
+        time, facingRight, velocity, airborne, gap = 1, gaze = 0, pressure = 0, hold = null, held = false, reaction = 0,
+    }) {
+        const control = this.control;
+        let dt = Math.min(0.125, Math.max(0, time - this.last));
+        this.last = Math.max(this.last, time);
+        control.aim = gaze;
+        control.face = facingRight ? 1 : -1;
+        if (reaction > 0) control.impact(Math.min(reaction, 6));
+        while (dt > 0.000001) {
+            const step = Math.min(STEP, dt);
+            const v = { x: Math.min(6, Math.max(-6, velocity.x)), y: Math.min(9, Math.max(-9, velocity.y)) };
+            control.step(
+                step, this.body, v, step * Math.abs(v.x), gap, pressure, hold != null, hold, null, airborne, false, 1,
+                held ? 0.85 : 0.39, 1);
+            dt -= step;
+        }
+        return { ...control.pose };
     }
 }
