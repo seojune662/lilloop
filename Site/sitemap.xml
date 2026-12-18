@@ -1,5 +1,43 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://lilloop.app/</loc></url>
-  <url><loc>https://lilloop.app/privacy/</loc></url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://lilloop.app/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/en/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/terms/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/terms/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/terms/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/en/terms/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/terms/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/terms/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/refund/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/refund/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/refund/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/en/refund/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/refund/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/refund/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/privacy/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/privacy/"/>
+  </url>
+  <url>
+    <loc>https://lilloop.app/en/privacy/</loc>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://lilloop.app/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://lilloop.app/en/privacy/"/>
+  </url>
 </urlset>

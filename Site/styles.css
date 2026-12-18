@@ -6,11 +6,11 @@
   --ink: #1b1c1e;
   --muted: #5d6166;
   --line: rgba(0, 0, 0, 0.12);
+  --well: rgba(0, 0, 0, 0.07);
   --accent: #0a60c9;
   --mark: #f2691f;
   --bar: rgba(243, 244, 242, 0.78);
-  --shadow: 0 24px 60px -18px rgba(20, 28, 36, 0.32);
-  --cast: #f5f4ef;
+  --lift: 0 1px 2px rgba(0, 0, 0, 0.16);
   --measure: 34em;
   color-scheme: light dark;
 }
@@ -18,14 +18,15 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --ground: #151617;
-    --surface: #202123;
+    --surface: #2a2b2e;
     --ink: #f1f1ef;
     --muted: #a3a7ac;
     --line: rgba(255, 255, 255, 0.15);
+    --well: rgba(255, 255, 255, 0.09);
     --accent: #62abff;
     --mark: #ff8b45;
     --bar: rgba(21, 22, 23, 0.74);
-    --shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.7);
+    --lift: 0 1px 2px rgba(0, 0, 0, 0.5);
   }
 }
 
@@ -36,12 +37,18 @@
 }
 
 html {
-  scroll-behavior: smooth;
   scroll-padding-top: 72px;
   -webkit-text-size-adjust: 100%;
 }
 
+/* Every page is at least one screen tall, with the bar of links along the
+   bottom edge of it. */
+
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
   margin: 0;
   background: var(--ground);
   color: var(--ink);
@@ -53,11 +60,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-img,
-video {
-  display: block;
-  max-width: 100%;
-  height: auto;
+main {
+  flex: 1 0 auto;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 a {
@@ -79,8 +87,7 @@ p,
 ul,
 ol,
 dl,
-dd,
-figure {
+dd {
   margin: 0;
 }
 
@@ -90,34 +97,9 @@ ol {
   list-style: none;
 }
 
-h1 {
-  font-size: clamp(2.25rem, 6.2vw, 4rem);
-  font-weight: 700;
-  line-height: 1.14;
-  letter-spacing: -0.035em;
-}
-
-h2 {
-  font-size: clamp(1.625rem, 3.3vw, 2.375rem);
-  font-weight: 700;
-  line-height: 1.22;
-  letter-spacing: -0.028em;
-}
-
-h3 {
-  font-size: 1.0625rem;
-  font-weight: 650;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
-}
-
 .wrap {
-  width: min(100% - 2.5rem, 68rem);
-  margin-inline: auto;
-}
-
-.wrap-wide {
   width: min(100% - 2.5rem, 76rem);
+  margin-inline: auto;
 }
 
 .skip {
@@ -135,8 +117,8 @@ h3 {
   top: 0.75rem;
 }
 
-/* The page header is the Mac menu bar: app name and menus on the left,
-   the ∞ status item on the right, as it sits in the real one. */
+/* The page header is the Mac menu bar: the app on the left, the things
+   that are switched on the right. */
 
 .menubar {
   position: sticky;
@@ -165,125 +147,113 @@ h3 {
 }
 
 .menubar-app {
-  padding: 0.5rem 0.625rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  padding: 0.5rem 0.375rem;
   font-weight: 700;
   letter-spacing: 0.01em;
-}
-
-.menubar-menus {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-}
-
-.menubar-menus a {
-  padding: 0.5rem 0.625rem;
-  border-radius: 6px;
-}
-
-.menubar-menus a:hover,
-.status summary:hover {
-  background: var(--line);
-}
-
-.status {
-  position: relative;
-  margin-left: auto;
-}
-
-.status summary {
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2rem;
-  border-radius: 6px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.status summary::-webkit-details-marker {
-  display: none;
-}
-
-.status[open] summary {
-  background: var(--line);
+  white-space: nowrap;
 }
 
 .loop-mark {
   color: var(--mark);
   font-size: 1.625rem;
   font-weight: 700;
-  line-height: 0.8;
+  line-height: 0.6;
 }
 
-.status-panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 0.5rem);
-  width: 16.5rem;
-  padding: 0.875rem 0.5rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  line-height: 1.4;
+.menubar-extras {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-left: auto;
 }
 
-.status-panel p {
-  padding-inline: 0.625rem;
-}
-
-.status-title {
-  font-weight: 700;
-}
-
-.status-state {
-  margin-top: 0.375rem;
-}
-
-.status-note {
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
-.status-panel hr {
-  margin: 0.625rem 0.625rem 0.375rem;
+.cat-switch {
+  padding: 0.5rem 0.625rem;
   border: 0;
-  border-top: 1px solid var(--line);
-}
-
-.status-panel a {
-  display: block;
-  padding: 0.4375rem 0.625rem;
   border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.status-panel a:hover {
-  background: var(--accent);
-  color: #fff;
+.cat-switch:hover {
+  background: var(--well);
 }
 
-/* Hero */
+/* Two languages, one of them the page being read. */
+
+.lang {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--well);
+}
+
+.lang a {
+  padding: 0.3125rem 0.625rem;
+  border-radius: 6px;
+  color: var(--muted);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.lang a:hover {
+  color: var(--ink);
+}
+
+.lang a[aria-current] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--lift);
+}
+
+/* The one screen. The writing sits at the bottom of it, each line a step
+   up from the floor, and the space above is left open for the cat. */
+
+.stage {
+  display: flex;
+}
 
 .hero {
-  padding-top: clamp(3.5rem, 9vw, 7rem);
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  padding-block: clamp(5rem, 20vh, 12rem) clamp(2.5rem, 8vh, 5rem);
+}
+
+.hero h1 {
+  max-width: 9.6em;
+  font-size: clamp(2.5rem, 6.4vw + 1.25rem, 8rem);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.045em;
 }
 
 .lead {
   max-width: var(--measure);
-  margin-top: 1.5rem;
-  font-size: clamp(1.125rem, 1.7vw, 1.3125rem);
-  line-height: 1.6;
+  margin-top: clamp(1.25rem, 2.6vw, 2.25rem);
+  font-size: clamp(1.0625rem, 1.55vw, 1.375rem);
+  line-height: 1.55;
   color: var(--muted);
 }
 
 .availability {
-  display: flex;
-  align-items: baseline;
-  gap: 0.625rem;
-  max-width: var(--measure);
-  margin-top: 1.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5625rem;
+  margin-top: clamp(1.5rem, 2.8vw, 2.25rem);
+  padding: 0.5rem 0.9375rem 0.5rem 0.8125rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
   font-size: 0.9375rem;
+  line-height: 1.3;
 }
 
 .availability-dot {
@@ -292,247 +262,104 @@ h3 {
   height: 0.5rem;
   border-radius: 50%;
   background: var(--mark);
-  transform: translateY(-0.08em);
 }
 
-.screen {
-  margin-top: clamp(2.5rem, 6vw, 4.5rem);
-}
+/* The page's cat. It is drawn over the writing and under everything that
+   can be pressed, and it never takes a click. */
 
-.screen-film {
-  position: relative;
-}
-
-.screen video {
-  width: 100%;
-  border-radius: clamp(10px, 1.6vw, 18px);
-  background: #3a4f73;
-  box-shadow: var(--shadow), 0 0 0 1px var(--line);
-}
-
-.screen figcaption,
-.cast figcaption {
-  max-width: 44em;
-  margin-top: 0.875rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.55;
-}
-
-.screen-toggle {
-  position: absolute;
-  right: clamp(0.625rem, 1.6vw, 1.125rem);
-  bottom: clamp(0.625rem, 1.6vw, 1.125rem);
-  padding: 0.4375rem 0.75rem;
-  border: 0;
-  border-radius: 999px;
-  background: rgba(18, 22, 30, 0.62);
-  color: #fff;
-  font: inherit;
-  font-size: 0.8125rem;
-  line-height: 1.2;
-  cursor: pointer;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-}
-
-.screen-toggle:hover {
-  background: rgba(18, 22, 30, 0.82);
-}
-
-/* Sections */
-
-.band {
-  padding-top: clamp(5rem, 12vw, 9.5rem);
-}
-
-.band p {
-  max-width: var(--measure);
-}
-
-.band-head p,
-.split-text > p {
-  margin-top: 1.125rem;
-  color: var(--muted);
-}
-
-.split {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: clamp(2rem, 6vw, 5rem);
-  align-items: start;
-}
-
-.facts {
-  margin-top: 1.75rem;
-  border-top: 1px solid var(--line);
-}
-
-.facts li {
-  padding-block: 0.75rem;
-  border-bottom: 1px solid var(--line);
-  font-size: 0.9375rem;
-}
-
-.facts-flush {
-  margin-top: 0.5rem;
-}
-
-.cast img {
-  border-radius: 16px;
-  background: var(--cast);
-}
-
-/* Growth: the stages are a sequence in time, so they sit on one line. */
-
-.ages {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  margin-top: clamp(2.25rem, 5vw, 3.5rem);
-  border-top: 2px solid var(--ink);
-}
-
-.ages li {
-  position: relative;
-  padding: 1.125rem 1rem 0 0;
-}
-
-.ages li::before {
-  content: "";
-  position: absolute;
+.cat {
+  position: fixed;
   left: 0;
-  top: -6px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--ink);
+  top: 0;
+  z-index: 5;
+  pointer-events: none;
+  will-change: transform;
 }
 
-.age {
-  display: block;
-  font-weight: 650;
-  line-height: 1.35;
+main a {
+  position: relative;
+  z-index: 6;
 }
 
-.age-note {
-  display: block;
-  margin-top: 0.375rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.55;
-}
-
-.aside {
-  margin-top: 1.75rem;
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-
-/* Privacy */
-
-.pledges {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(1.5rem, 4vw, 3rem);
-  margin-top: clamp(2.25rem, 5vw, 3.5rem);
-}
-
-.pledges li {
-  padding-top: 1.125rem;
-  border-top: 1px solid var(--line);
-}
-
-.pledges p {
-  margin-top: 0.5rem;
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-
-/* Get */
-
-.band-get {
-  padding-bottom: clamp(5rem, 12vw, 9.5rem);
-}
-
-.get {
-  display: grid;
-  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-  gap: clamp(2rem, 6vw, 5rem);
-  align-items: start;
-  padding: clamp(1.75rem, 4.5vw, 3.25rem);
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: var(--surface);
-}
-
-.get-text p {
-  margin-top: 1rem;
-  color: var(--muted);
-}
-
-.requirements div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-block: 0.6875rem;
-  border-bottom: 1px solid var(--line);
-  font-size: 0.9375rem;
-}
-
-.requirements div:first-child {
-  padding-top: 0;
-}
-
-.requirements dt {
-  color: var(--muted);
-}
-
-.requirements dd {
-  font-weight: 650;
-  text-align: right;
-}
-
-/* Footer */
+/* The bar along the bottom: who makes this, and the three documents. On
+   the first page it is the floor the cat stands on. */
 
 .footer {
+  position: relative;
+  z-index: 7;
   border-top: 1px solid var(--line);
+  background: var(--ground);
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
 }
 
 .footer-inner {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding-block: 1.75rem;
+  gap: 0.375rem 1.5rem;
+  min-height: 3.25rem;
+  padding-block: 0.875rem;
 }
 
 .footer a {
   color: inherit;
+  text-decoration: none;
 }
 
-/* Document pages (privacy, not found) */
+.footer a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.footer a[aria-current] {
+  color: var(--ink);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.375rem;
+}
+
+/* Document pages (terms, refunds, privacy, not found) */
 
 .doc {
   padding-block: clamp(3rem, 8vw, 6rem) clamp(4rem, 10vw, 7rem);
 }
 
 .doc .wrap {
-  width: min(100% - 2.5rem, 46rem);
+  width: min(100% - 2.5rem, 44rem);
 }
 
 .doc h1 {
   font-size: clamp(2rem, 4.6vw, 2.875rem);
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.035em;
 }
 
 .doc .lead {
   max-width: none;
+  margin-top: 1.25rem;
+  font-size: 1.1875rem;
 }
 
 .doc h2 {
   margin-top: 3rem;
   font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.3;
   letter-spacing: -0.02em;
+}
+
+.doc h3 {
+  margin-top: 2rem;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.4;
 }
 
 .doc p,
@@ -549,10 +376,53 @@ h3 {
   margin-top: 0.375rem;
 }
 
+.doc-second {
+  margin-top: 3.5rem;
+  padding-top: 3rem;
+  border-top: 1px solid var(--line);
+}
+
+[hidden] + .doc-second {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .doc .meta {
   margin-top: 1rem;
   color: var(--muted);
   font-size: 0.875rem;
+}
+
+/* Who the other party is: name, address, where to write. */
+
+.party {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.party div {
+  display: flex;
+  gap: 1.5rem;
+  padding-block: 0.6875rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9375rem;
+}
+
+.party dt {
+  flex: none;
+  width: 7.5em;
+  color: var(--muted);
+}
+
+/* A fact still to be supplied before the page is published. */
+
+.unset {
+  padding: 0.0625rem 0.375rem;
+  border-radius: 4px;
+  background: #ffd84d;
+  color: #1b1c1e;
+  font-weight: 650;
 }
 
 .table-scroll {
@@ -595,51 +465,47 @@ h3 {
 
 /* Narrow screens */
 
-@media (max-width: 54rem) {
-  .split,
-  .get {
-    grid-template-columns: minmax(0, 1fr);
+@media (max-width: 30rem) {
+  .menubar-inner {
+    font-size: 0.8125rem;
   }
 
-  .pledges {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.5rem;
+  .cat-switch {
+    padding-inline: 0.375rem;
   }
 
-  /* The timeline turns to run down the page. */
-  .ages {
-    grid-template-columns: minmax(0, 1fr);
-    border-top: 0;
-    border-left: 2px solid var(--ink);
+  .lang a {
+    padding-inline: 0.5rem;
   }
 
-  .ages li {
-    padding: 0 0 1.375rem 1.25rem;
-  }
-
-  .ages li:last-child {
-    padding-bottom: 0;
-  }
-
-  .ages li::before {
-    left: -6px;
-    top: 0.45em;
-  }
-}
-
-@media (max-width: 40rem) {
-  .menubar-menus {
-    display: none;
-  }
-
-  .footer-inner {
+  .party div {
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.125rem;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
+@media (max-width: 22.5rem) {
+  .menubar-inner {
+    width: calc(100% - 0.75rem);
+  }
+
+  .menubar-extras {
+    gap: 0.125rem;
+  }
+
+  .cat-switch {
+    padding-inline: 0.25rem;
+  }
+
+  .lang a {
+    padding-inline: 0.375rem;
+  }
+}
+
+@media print {
+  .cat,
+  .cat-switch,
+  .lang {
+    display: none;
   }
 }

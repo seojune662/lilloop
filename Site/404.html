@@ -1,26 +1,48 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-page="missing">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>페이지를 찾을 수 없습니다 · LIL LOOP</title>
+<title>페이지를 찾을 수 없습니다 · Page not found · LIL LOOP</title>
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<header class="menubar">
+<header class="menubar" data-stage="off" data-stage-top>
   <div class="menubar-inner">
-    <a class="menubar-app" href="/">LIL LOOP</a>
+    <a class="menubar-app" href="/"><span class="loop-mark" aria-hidden="true">∞</span>LIL LOOP</a>
+    <div class="menubar-extras">
+      <button class="cat-switch" type="button" data-cat-switch hidden>고양이 쉬게 하기</button>
+      <nav class="lang" aria-label="언어 · Language">
+        <a href="/" lang="ko" hreflang="ko">한국어</a>
+        <a href="/en/" lang="en" hreflang="en">English</a>
+      </nav>
+    </div>
   </div>
 </header>
 
 <main class="doc">
   <div class="wrap">
-    <h1>이 주소에는 페이지가 없습니다</h1>
-    <p class="lead">주소가 바뀌었거나 잘못 입력되었습니다. <a href="/">LIL LOOP 소개</a>에서 다시 찾아볼 수 있습니다.</p>
+    <section data-lang="ko">
+      <h1>이 주소에는 페이지가 없습니다</h1>
+      <p class="lead">주소가 바뀌었거나 잘못 입력되었습니다. <a href="/">LIL LOOP 첫 페이지</a>에서 다시 찾아볼 수 있습니다.</p>
+    </section>
+    <section class="doc-second" lang="en" data-lang="en">
+      <h1>There is no page at this address</h1>
+      <p class="lead">The address has changed or was typed incorrectly. You can start again from the <a href="/en/">LIL LOOP front page</a>.</p>
+    </section>
   </div>
 </main>
+
+<footer class="footer" data-stage="off" data-stage-bottom>
+  <div class="wrap footer-inner">
+    <p>© 2026 LIL LOOP</p>
+  </div>
+</footer>
+
+<script src="/site.js" defer></script>
+<script type="module" src="/play/cat.js"></script>
 </body>
 </html>

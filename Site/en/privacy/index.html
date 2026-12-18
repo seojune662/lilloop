@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy · LIL LOOP</title>
+<meta name="description" content="How personal data is handled in the LIL LOOP app, on the lilloop.app website, and when you buy a paid item.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151617" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://lilloop.app/en/privacy/">
+<link rel="alternate" hreflang="ko" href="https://lilloop.app/privacy/">
+<link rel="alternate" hreflang="en" href="https://lilloop.app/en/privacy/">
+<link rel="alternate" hreflang="x-default" href="https://lilloop.app/privacy/">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="menubar">
+  <div class="menubar-inner">
+    <a class="menubar-app" href="/en/"><span class="loop-mark" aria-hidden="true">∞</span>LIL LOOP</a>
+    <div class="menubar-extras">
+      <nav class="lang" aria-label="Language">
+        <a href="/privacy/" lang="ko" hreflang="ko">한국어</a>
+        <a href="/en/privacy/" lang="en" hreflang="en" aria-current="true">English</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="doc">
+  <div class="wrap">
+    <h1>Privacy Policy</h1>
+    <p class="lead">How personal data is handled in the LIL LOOP app, on the lilloop.app website, and when you buy a paid item.</p>
+    <p class="meta">Last updated 18 December 2026</p>
+
+    <h2>Who is responsible</h2>
+    <p>In this policy “we” means the seller named below, which makes and provides LIL LOOP. We are the controller of the personal data described here.</p>
+    <dl class="party">
+      <div><dt>Seller</dt><dd><span class="unset">Legal seller name to be confirmed</span></dd></div>
+      <div><dt>Address</dt><dd><span class="unset">Business address to be confirmed</span></dd></div>
+      <div><dt>Privacy contact</dt><dd><span class="unset">Contact email to be confirmed</span></dd></div>
+    </dl>
+
+    <h2>The app</h2>
+    <p>This section sets out what the app reads on your Mac and what it keeps in files. It was confirmed on 18 December 2026 in the source code of version 0.3.0, which is in development, and in the executable built from it. The app has not been released yet. Its interface is in Korean, so the names of its settings are given here in translation.</p>
+
+    <h3>Network</h3>
+    <p>The app’s source code has no code that makes network requests, and the built executable does not import network functions. There is no way to create an account or sign in.</p>
+
+    <h3>As first installed</h3>
+    <ul>
+      <li>App usage tracking is off.</li>
+      <li>Reading the positions of windows and boxes is off.</li>
+      <li>Automatic screen recognition turns on only when you choose it.</li>
+      <li>The list of allowed apps is empty. An app that is not on the list is always treated as refused.</li>
+      <li>Showing your own photo on the desktop is off, and so are sound effects.</li>
+    </ul>
+
+    <h3>What each feature reads when it is on</h3>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th scope="col">Feature</th><th scope="col">What it reads</th><th scope="col">What it does not</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Automatic screen recognition</th><td>Images of the visible windows, received through the macOS Screen Recording permission. On this Mac, the app works out where the areas of text and the lines are.</td><td>It does not use requests that read the text as words. The live recognition path has no code that writes an image to a file.</td></tr>
+          <tr><th scope="row">Placing on window tops</th><td>The number, position and size, stacking layer and owning process number of each window visible on screen</td><td>It does not ask for window titles or app names.</td></tr>
+          <tr><th scope="row">Following the cursor and noticing input</th><td>The current position of the pointer, and the time since the last key or mouse input</td><td>There is no global monitor or event tap that receives what you type.</td></tr>
+          <tr><th scope="row">Recording registered sites only</th><td>The address of the current document, read through Accessibility in a browser for which you registered site rules. It is matched against the domain rules you registered to find a category.</td><td>In an app without site rules the address is not read. After matching, only the category is kept, not the address.</td></tr>
+          <tr><th scope="row">Using your own photo</th><td>A photo you pick yourself in the file dialog. On this Mac it is scaled down to 960 pixels or less on its longer side and made again as a PNG.</td><td>The path of the original file and the metadata that was in the photo are not saved.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The app does not use microphone input or speech recognition. Audio is used only to play sound effects.</p>
+    <p>The built executable does not import functions that create and send clicks or keystrokes, or functions that perform actions in other apps or change their values through Accessibility.</p>
+
+    <h3>What is kept in files</h3>
+    <p>Everything recorded is in the folder <code>~/Library/Application Support/LilLoop</code>. The game state is <code>state.json</code>, and copies of the photos you picked are PNG files in the <code>Portraits</code> folder. The folder is created so that only its owner can open it (0700), and the files so that only the owner can read and write them (0600). The files are not encrypted.</p>
+    <ul>
+      <li>One activity record holds a date, a name, the accumulated time, a category and an app identifier.</li>
+      <li>An app rule holds the app’s identifier and name, its time category, whether position reading is allowed, whether the app is excluded, and the site rules you registered.</li>
+      <li>Activity records are kept for the most recent 30 days only, today included.</li>
+    </ul>
+
+    <h3>What is handed to another program</h3>
+    <p>Only when you yourself pick <strong>Choose with Codex CLI</strong> (<span lang="ko">Codex CLI로 선택</span>) does the app run the <code>codex</code> command installed on this Mac and hand it a list of candidates. One candidate holds only a number, an action (reaching out or sitting), the kinds of the target and of what it rests on, whether the pointer is near, and a size class (small, medium or large). Coordinates, screen images, text, file paths and process information are not included.</p>
+    <p>What happens after the hand-over follows the settings of that CLI and of its account.</p>
+
+    <h3>Pausing</h3>
+    <p>There is a pause setting that stops all sensing. While it is on, time tracking, site matching and position reading do not run. macOS permissions can be withdrawn in System Settings, under Privacy &amp; Security.</p>
+
+    <h2>The website</h2>
+    <p>The pages of lilloop.app set no cookies and load no analytics tools, no external fonts and no resources from other domains.</p>
+    <p>The cat that walks about these pages is worked out and drawn entirely in your browser. For that it uses the position of your pointer and the positions of the lines of text, buttons and boxes on the page. It does not store them or send them anywhere.</p>
+    <p>Your choice to rest the cat or call it back stays in the browser’s session storage until you close this tab. It is used only to keep the same state on the next page.</p>
+
+    <h2>Purchases and payment</h2>
+    <p>Orders for paid items are processed by Paddle, the Merchant of Record. The name, email address, billing address and payment details you enter at checkout go directly to Paddle, which handles them under the <a href="https://www.paddle.com/legal/privacy" rel="noopener">Paddle privacy policy</a>. We do not receive payment details such as card numbers.</p>
+    <p>We receive the details of your order from Paddle. They can include your email address, the item bought, the amount and currency, the time of payment and your country. We use them to confirm the purchase, to answer refund requests and questions, and to keep the accounting and tax records the law requires. The legal bases are performance of the purchase contract and compliance with legal obligations.</p>
+
+    <h2>Contacting us</h2>
+    <p>If you email us, we use your email address and what you wrote to reply to you.</p>
+
+    <h2>Sharing and retention</h2>
+    <p>We do not sell personal data. Apart from Paddle, as described above, we disclose it only to authorities when the law requires it.</p>
+    <p>Order details are kept for the period that accounting and tax law requires. Emails are kept for as long as needed to answer and follow up. After that they are deleted.</p>
+
+    <h2>Your rights</h2>
+    <p>You can ask to see, correct or delete your personal data, or ask us to stop processing it. Write to the privacy contact above and we will answer within the time the applicable law sets. You can also complain to the data protection authority of the country you live in.</p>
+
+    <h2>Changes to this policy</h2>
+    <p>When we change this policy we post it on this page with the date of the change.</p>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p>© 2026 LIL LOOP</p>
+    <nav class="footer-links" aria-label="Terms and policies">
+      <a href="/en/terms/">Terms of Service</a>
+      <a href="/en/refund/">Refund Policy</a>
+      <a href="/en/privacy/" aria-current="page">Privacy Policy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
