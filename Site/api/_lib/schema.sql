@@ -53,3 +53,11 @@ create table if not exists lilloop_rate (
   count integer not null,
   expires_at timestamptz not null
 );
+
+-- Only the functions' own connection, which owns the tables, may read or
+-- write them. Where the database also answers a public API (Supabase's
+-- PostgREST), row-level security with no policy turns every request away.
+alter table lilloop_orders enable row level security;
+alter table lilloop_adjustments enable row level security;
+alter table lilloop_events enable row level security;
+alter table lilloop_rate enable row level security;

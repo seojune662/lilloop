@@ -2,11 +2,20 @@
 // commits everything or nothing.
 
 import pg from 'pg';
+import { SUPABASE_ROOT_2021 } from './supabase-ca.js';
+
+/// Encryption for the connection. A Supabase database is checked against
+/// Supabase's own root, name included; anything else follows its URL.
+export function tlsFor(connectionString) {
+  const host = new URL(connectionString).hostname;
+  if (/\.supabase\.(com|co)$/.test(host)) return { ca: SUPABASE_ROOT_2021, rejectUnauthorized: true };
+  return undefined;
+}
 
 export function openDatabase(connectionString) {
   // A pooled connection string is expected (Neon's pooler, Supabase's
   // transaction pooler). One connection is enough for a function instance.
-  const pool = new pg.Pool({ connectionString, max: 1, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8_000 });
+  const pool = new pg.Pool({ connectionString, ssl: tlsFor(connectionString), max: 1, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8_000 });
   pool.on('error', () => {});
   return {
     query: (text, values) => pool.query(text, values),
