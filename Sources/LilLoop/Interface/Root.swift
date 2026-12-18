@@ -44,6 +44,7 @@ private struct Browser: View {
                 case .album: Timeline()
                 case .activity: ActivityPage()
                 case .store: StorePage()
+                case .settings: SettingsPage()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -33,7 +33,10 @@ struct JetCast: CastMember {
         static let knuckles: [Bone] = [.wristL, .wristR]
         static let fingers: [Bone] = [.wingL, .wingR]
         static let thumbs: [Bone] = [.tipL, .tipR]
+        static let palmJets: [Bone] = [.tail5, .tail6]
     }
+    /// The middle of the palm, on the glove's surface, in hand axes.
+    private static let palm = V(0.002, -0.026, 0.0148)
     private static func ink(_ color: Ink, _ page: Int, gloss: Float = 0, glow: Float = 0) -> Paint {
         let paint = colors.paint(color.rawValue, on: page, gloss: gloss, glow: glow)
         switch color {
@@ -298,6 +301,12 @@ struct JetCast: CastMember {
         }
         mesh.aerialTube(Part.thumbs[i], glove, [.zero, V(0.013, -0.019, 0.005), V(0.008, -0.028, 0.012)], radius: 0.006, sides: 10)
         AerialRig.handDetail(&mesh, hand, glove, seam: Self.ink(.seam, page), glove: true)
+        // A palm stabiliser: a brass collar round a small glowing nozzle.
+        mesh.aerialRing(hand, Self.ink(.brass, page, gloss: 0.6), at: Self.palm, radius: 0.0088, tube: 0.0019,
+                        rot: rx(.pi / 2), sides: 20)
+        mesh.ball(hand, Self.ink(.cyan, page, glow: 0.7), at: Self.palm, radii: V(0.0068, 0.0068, 0.0024),
+                  rings: 6, sides: 14)
+        mesh.exhaust(Part.palmJets[i], width: 0.03, length: 1)
     }
 
     private func rotor(_ mesh: inout Skin, _ bone: Bone, _ page: Int, radius: Float) {
@@ -479,6 +488,8 @@ struct JetCast: CastMember {
         var fit = Fittings(power: sat(Float(m.thrust)))
         sk.hide(Part.listener); sk.hide(Part.listenerFan)
         if fit.power > 0.001 { flying(&sk, m, fit.power) }
+        let palms = sat(Float(m.palmThrust))
+        if palms > 0.001 { stabilise(&sk, m, palms) }
         if let t = Take(m) {
             switch t.name {
             case "hover": hover(&sk, t, &fit)
@@ -496,8 +507,11 @@ struct JetCast: CastMember {
         }
         // Each finger bends at the existing wrist/wing spare joints. Tool
         // anchors and the palm position remain the ones the actions posed.
+        AerialRig.brace(&sk, m)
         let work = Take(m).map { ["repair", "wrench", "goggles", "blueprint", "listen", "cooldown"].contains($0.name) ? $0.w : 0 } ?? 0
-        let curl = 0.20 + 0.40 * max(fit.power, work)
+        // Open hands while the palm jets fire; a flat hand on the ground.
+        let flat = max(palms, sat(Float(m.brace)))
+        let curl = (0.20 + 0.40 * max(fit.power, work)) * (1 - 0.85 * flat)
         for i in 0..<2 {
             let hand: Bone = i == 0 ? .handL : .handR
             sk.attach(Part.knuckles[i], to: hand, at: V(0, -0.039, 0), rot: rx(-0.10 - curl * 0.85))
@@ -525,6 +539,22 @@ struct JetCast: CastMember {
         sk.moveAll(turn: rz((-0.09 - 0.28 * cruise + 0.035 * climb) * w)
                        * rx(0.025 * sin(t * 2.1) * w), about: sk.origin(.pelvis))
         sk.swivel(.head, rz((0.08 + 0.19 * cruise) * w))
+    }
+
+    /// The palm jets hold the body: along the sides with the palms back
+    /// while cruising, then down and out with the palms to the ground over
+    /// a landing, the legs hanging together beneath.
+    private func stabilise(_ sk: inout Skeleton, _ m: LiveMotion, _ palms: Float) {
+        let w = ease(palms * 2.5), hover = sat((palms - 0.35) / 0.45)
+        for side: Float in [-1, 1] {
+            let b = AerialRig.limbs(side), shoulder = sk.origin(b.arm)
+            let along = V(-0.13, -0.26, side * 0.085), out = V(0.035, -0.235, side * 0.175)
+            AerialRig.hand(&sk, side, shoulder + mix3(along, out, hover), w,
+                           pole: V(-0.4, 0.1, side), wrist: rx(.pi / 2))
+            let hip = sk.origin(b.thigh), t = Float(m.seconds)
+            AerialRig.foot(&sk, side, hip + V(-0.04 + 0.012 * sin(t * 3.1 + side), -0.405, side * 0.045),
+                           hover * w, pitch: -0.4, pole: V(1, 0.1, side * 0.2))
+        }
     }
 
     private func hover(_ sk: inout Skeleton, _ t: Take, _ fit: inout Fittings) {
@@ -711,6 +741,32 @@ struct JetCast: CastMember {
             at.y = max(0.045, at.y)
             let size = (0.5 + age * 0.8) * sin(.pi * age) * power
             sk.put(bone, at: at, rot: ry(age * 4), scale: V(1.15, 0.72, 1.1) * size)
+        }
+        // The palm jets go out the moment a hand meets the ground.
+        let palms = sat(Float(m.palmThrust)) * (1 - sat(Float(m.brace) * 3))
+        for i in 0..<2 {
+            let side: Float = i == 0 ? 1 : -1, hand: Bone = side > 0 ? .handL : .handR
+            let flicker = 0.9 + 0.07 * sin(seconds * 71 + side * 2) + 0.03 * sin(seconds * 113 - side)
+            let length = (0.03 + 0.21 * palms) * flicker
+            let width = ease(palms * 6) * (0.6 + 0.4 * palms)
+            if width < 0.001 {
+                sk.hide(Part.palmJets[i])
+            } else {
+                sk.attach(Part.palmJets[i], to: hand, at: Self.palm + V(0, 0, 0.002 + 0.16 * length),
+                          rot: rx(-.pi / 2), scale: V(width, length, width))
+            }
+        }
+        // Dust thrown out along the ground by a braced landing.
+        let age = Float(m.braceAge)
+        if m.brace > 0.01, age > 0, power < 0.3 {
+            let burst = 1 - (1 - sat(age / 0.6)) * (1 - sat(age / 0.6))
+            let fade = sin(.pi * sat(age / 0.95))
+            for (i, bone) in Part.puffs.enumerated() {
+                let side: Float = i % 2 == 0 ? 1 : -1, k = Float(i / 2)
+                let reach = 0.09 + 0.06 * k + 0.3 * burst
+                let at = V(side * reach + 0.03, 0.02 + 0.03 * k * burst, (k - 1) * 0.07)
+                sk.put(bone, at: at, rot: ry(1.3 * k + side), scale: V(1.4, 0.6, 1.2) * (0.6 + 0.25 * k) * fade)
+            }
         }
         if !fit.toolMoved {
             sk.attach(Part.wrench, to: .pelvis, at: V(-0.018, -0.045, -0.116), rot: rz(-0.15) * rx(-0.12))

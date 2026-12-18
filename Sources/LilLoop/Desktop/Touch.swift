@@ -395,7 +395,7 @@ extension Director {
             item("화면에서 숨기기") { $0.model.set(\.showCompanion, false) }
             menu.addItem(.separator())
             item("LIL LOOP 열기") { $0.model.showWindow?() }
-            item("설정…") { $0.model.openSettings?(.general) }
+            item("설정…") { $0.model.openSettings?(.desktop) }
         }
     }
 }

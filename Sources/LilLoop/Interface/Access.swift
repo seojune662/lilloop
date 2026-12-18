@@ -7,31 +7,86 @@ struct PrivacyPane: View {
     @Environment(Model.self) private var model
     @State private var rule: AppRule?
     @State private var failed = false
+    /// Asking macOS is cheap and never prompts; it is asked again whenever
+    /// the player comes back, which is when System Settings may have changed it.
+    @State private var recording = CGPreflightScreenCaptureAccess()
+    /// Something that is switched on cannot work without it.
+    private var needsTrust: Bool {
+        model.space.meddles || model.privacy.readGeometry
+            || model.privacy.rules.contains { $0.usesSites && !$0.excluded }
+    }
+    private func state(_ granted: Bool, needed: Bool) -> StatusTag {
+        if granted { return StatusTag("허용됨", tint: .green) }
+        return needed ? StatusTag("필요", tint: .orange) : StatusTag("꺼짐")
+    }
     private func toggle(_ key: WritableKeyPath<Monitoring, Bool>) -> Binding<Bool> {
         Binding(get: { model.privacy[keyPath: key] }, set: { model.set(key, $0) })
     }
     var body: some View {
         let observance = model.privacy
         Form {
+            // 사용자 결정(2026-12-19, UI·UX 개선): 무엇이 허용되어 있는지 한곳에서 보인다.
+            Section {
+                LabeledContent {
+                    HStack {
+                        state(model.trusted, needed: needsTrust)
+                        if !model.trusted, let ask = model.requestTrust {
+                            Button("시스템 설정 열기…", action: ask).controlSize(.small)
+                        }
+                    }
+                } label: {
+                    Text("손쉬운 사용")
+                    Text("장난 모드와, 아래에서 허용한 앱의 위치 읽기에 씁니다.")
+                }
+                LabeledContent {
+                    HStack {
+                        state(recording, needed: model.hasBoxes)
+                        if !recording, model.hasBoxes {
+                            Button("시스템 설정 열기…") {
+                                if let url = URL(
+                                    string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+                                {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                } label: {
+                    Text("화면 기록")
+                    Text(
+                        recording || model.hasBoxes
+                            ? "‘창 안의 글자와 버튼도 밟기’에 씁니다. 허용한 뒤 앱을 다시 열어야 할 수 있습니다."
+                            : "‘창 안의 글자와 버튼도 밟기’를 켜면 macOS가 허용을 묻습니다.")
+                }
+            } header: {
+                Text("macOS 권한")
+            } footer: {
+                Text("어느 것도 허용하지 않아도 캐릭터는 화면 바닥과 창의 윗변 위에서 움직입니다.")
+                    .caption().frame(maxWidth: .infinity, alignment: .leading)
+            }
             Section {
                 if Feature.journal {
                     Toggle("앱 사용 시간 기록", isOn: toggle(\Monitoring.recordTime))
                     Text("앞에 있는 허용 앱의 이름과 ID, 날짜, 분류, 누적 시간만 이 Mac에 30일간 보관합니다. 기본적으로 2분 동안 입력이 없으면 기록을 멈춥니다.")
                         .caption().fixedSize(horizontal: false, vertical: true)
                 }
-                Toggle("윈도우와 상자 위치 읽기", isOn: toggle(\Monitoring.readGeometry))
-                Text("손쉬운 사용으로 허용한 앱의 일부 요소를 찾습니다. 그 앱이 맨 앞에 없어도 창이 보이면 읽습니다. 드래그할 때 쓰는 창의 바깥 테두리는 별도 권한 없이 확인합니다.")
-                    .caption().fixedSize(horizontal: false, vertical: true)
+                Toggle(isOn: toggle(\Monitoring.readGeometry)) {
+                    Text("윈도우와 상자 위치 읽기")
+                    Text("손쉬운 사용으로, 아래에서 허용한 앱의 버튼과 상자 위치를 찾습니다. 창의 바깥 테두리는 권한 없이도 확인합니다.")
+                }
                 if #available(macOS 15.2, *) {
                     if let action = model.onBoxes {
                         if model.linkedWindow {
                             Button("창 연결 해제", action: action)
                         } else {
                             Toggle(
-                                "창 안의 글자와 버튼도 밟기",
                                 isOn: Binding(
                                     get: { model.hasBoxes }, set: { on in if on != model.hasBoxes { action() } })
-                            )
+                            ) {
+                                Text("창 안의 글자와 버튼도 밟기")
+                                Text("화면 기록 권한으로 보이는 창의 글줄, 버튼, 카드 위치를 이 Mac에서 찾습니다. 화면이나 글자 내용은 저장하거나 전송하지 않습니다.")
+                            }
                             .disabled(!model.hasBoxes && (model.privacy.paused || !model.prefs.showCompanion))
                         }
                         if let status = model.detectionStatus {
@@ -43,27 +98,16 @@ struct PrivacyPane: View {
                             Button("창 하나만 허용하기…", action: single)
                                 .disabled(model.privacy.paused || !model.prefs.showCompanion)
                         }
-                        Text("화면 기록 권한으로 보이는 창의 글줄, 버튼, 카드 위치를 이 Mac에서 찾습니다. 아래에서 끈 앱은 제외합니다. 화면이나 글자 내용을 저장하거나 전송하지 않습니다.")
-                            .caption().fixedSize(horizontal: false, vertical: true)
-                    }
-                    Text("‘글자를 가리지 않는 자리 찾기’는 위 스위치가 켜져 있으면 앞쪽 창을, 꺼져 있으면 직접 고른 창을 최대 두 번 분석합니다. Codex CLI를 직접 선택하면 후보 정보만 전송합니다.")
-                        .caption().fixedSize(horizontal: false, vertical: true)
-                }
-                if observance.readGeometry || observance.rules.contains(where: { $0.usesSites && !$0.excluded }) {
-                    LabeledContent("손쉬운 사용 권한") {
-                        HStack {
-                            StatusTag(model.trusted ? "허용됨" : "필요", tint: model.trusted ? .green : .orange)
-                            if !model.trusted {
-                                Button("시스템 설정 열기…") { model.requestTrust?() }.controlSize(.small)
-                            }
-                        }
                     }
                 }
+            } header: {
+                Text("화면 읽기")
             } footer: {
-                if Feature.journal {
-                    Text("허용하지 않아도 목표와 타이머, 직접 적은 활동으로 자랍니다.")
-                        .caption().frame(maxWidth: .infinity, alignment: .leading)
-                }
+                Text(
+                    (Feature.journal ? "허용하지 않아도 목표와 타이머, 직접 적은 활동으로 자랍니다. " : "")
+                        + "아래에서 끈 앱은 어떤 읽기에서도 빠집니다. ‘글자를 가리지 않는 자리 찾기’는 앞쪽 창이나 직접 고른 창을 최대 두 번 분석하며, Codex CLI를 직접 고른 경우에만 후보 정보를 전송합니다."
+                )
+                .caption().frame(maxWidth: .infinity, alignment: .leading)
             }
             Section {
                 if observance.rules.isEmpty {
@@ -128,6 +172,10 @@ struct PrivacyPane: View {
             }
         }
         .onAppear { model.refreshTrust?() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            recording = CGPreflightScreenCaptureAccess()
+            model.refreshTrust?()
+        }
         .sheet(item: $rule) { item in RuleEditor(draft: item, save: { value in store(value) }).environment(model) }
         .alert("이 앱의 식별자를 읽을 수 없습니다.", isPresented: $failed) { Button("확인") {} }
     }

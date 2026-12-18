@@ -23,7 +23,7 @@ struct Home: View {
                     VStack(alignment: .leading, spacing: 18) {
                         if model.showTip { BackgroundTip() }
                         if Feature.journal { CompanionSummary() } else { CharacterTitle() }
-                        if model.game.offersGrowth { LookCard() }
+                        if model.actor == .original { LookCard() }
                         DesktopCard()
                         CollectionCard()
                         if Feature.journal { HomeGoals() }
@@ -100,27 +100,24 @@ private struct CharacterTitle: View {
     }
 }
 
-/// Only the baby has a look to change, and only the baby can grow up. While
-/// its clock runs the switch stays within reach under any character.
+/// Only the baby has a look to change, and only the baby can grow up.
+/// 사용자 결정(2026-12-19): 다른 캐릭터의 홈에는 아기 이야기를 꺼내지 않는다. While
+/// its clock runs under another character, the switch is in 설정 › 일반.
 private struct LookCard: View {
     @Environment(Model.self) private var model
     var body: some View {
-        let baby = model.actor == .original
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(baby ? "모습과 성장" : "아기의 성장").font(.headline)
+                Text("모습과 성장").font(.headline)
                 Text(status).caption().fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button(baby ? "모습 바꾸기…" : "아기 모습과 성장…") { model.editIdentity() }
+            Button("모습 바꾸기…") { model.editIdentity() }
         }
         .card()
     }
     private var status: String {
         guard model.grows else { return "성장은 꺼져 있습니다. 지금 모습 그대로 지냅니다." }
-        guard model.actor == .original else {
-            return "아기가 성장 중입니다. 지금 캐릭터의 크기는 달라지지 않으며, 성장은 여기서 끌 수 있습니다."
-        }
         if let next = model.person.clock.comingUp(model.now) {
             return "성장 중 · \(next.title)까지 약 \(Format.until(next.date, now: model.now))"
         }
@@ -134,7 +131,13 @@ private struct DesktopCard: View {
     @Environment(Model.self) private var model
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("데스크톱")
+            SectionTitle(title: "데스크톱") {
+                Button("모든 설정") {
+                    model.settingsPane = .desktop
+                    model.page = .settings
+                }
+                .buttonStyle(.link).font(.callout).help("보는 방향, 디스플레이, 마우스와 발판")
+            }
             VStack(alignment: .leading, spacing: 9) {
                 BehaviorSwitches()
                 Divider()
@@ -164,7 +167,7 @@ struct BehaviorSwitches: View {
             )
             .disabled(model.roamingNote != nil)
             line(
-                "커서 따라오기", compact ? nil : "끄면 화면 전체에서 갈 곳을 스스로 고릅니다.",
+                "커서 따라오기", followNote,
                 Binding(get: { model.followsPointer }, set: { model.space(\.followsCursor, $0) })
             )
             .disabled(!model.explores)
@@ -178,7 +181,7 @@ struct BehaviorSwitches: View {
             }
             if model.onBoxes != nil {
                 line(
-                    "창 안의 글자와 버튼도 밟기", model.recognitionNote,
+                    "창 안의 글자와 버튼도 밟기", compact && !model.hasBoxes ? nil : model.recognitionNote,
                     Binding(get: { model.hasBoxes }, set: { on in if on != model.hasBoxes { model.onBoxes?() } })
                 )
                 .disabled(!model.hasBoxes && (model.privacy.paused || model.windowStudyStatus != nil))
@@ -187,6 +190,14 @@ struct BehaviorSwitches: View {
                 }
             }
         }
+    }
+    /// Why following the pointer is greyed out, or what it does.
+    private var followNote: String? {
+        if !model.explores {
+            if !model.roams { return "돌아다니기를 켜면 쓸 수 있습니다." }
+            return model.space.usesPlatforms ? nil : "창 위를 다닐 때만 쓸 수 있습니다."
+        }
+        return compact ? nil : "끄면 화면 전체에서 갈 곳을 스스로 고릅니다."
     }
     private func line(_ title: String, _ note: String?, _ value: Binding<Bool>) -> some View {
         Toggle(isOn: value) {
@@ -221,6 +232,25 @@ private struct CollectionCard: View {
                     .accessibilityAddTraits(model.actor == choice ? .isSelected : [])
                     .help("\(model.title(of: choice)) 사용")
                 }
+                Button {
+                    model.page = .store
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: "plus").font(.system(size: 17, weight: .medium))
+                            .frame(height: 40)
+                        Text("더 받기").font(.system(size: 11))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 5).padding(.horizontal, 3)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help("스토어에서 다른 캐릭터 받기")
             }
         }
     }
@@ -345,7 +375,7 @@ private struct BackgroundTip: View {
                 Text(
                     Feature.journal
                         ? "LIL LOOP는 메뉴 막대의 ∞에서 계속 실행됩니다. 목표 확인과 완료, 타이머, 새 목표 추가를 거기서 할 수 있습니다."
-                        : "LIL LOOP는 메뉴 막대의 ∞에서 계속 실행됩니다. 캐릭터를 숨기거나 움직임을 바꾸는 일도 거기서 할 수 있습니다."
+                        : "캐릭터는 화면에 남고, 메뉴 막대의 ∞나 캐릭터 우클릭으로 계속 조작합니다. 윈도우는 앱을 다시 열면 나타납니다."
                 )
                     .hint().fixedSize(horizontal: false, vertical: true)
                 if Background.packaged {

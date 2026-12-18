@@ -481,19 +481,23 @@ import Testing
     @Test func aerialistsUseTheirEquipmentDuringTraversal() {
         var acrobat = runner(.silk), pilot = runner(.jet)
         #expect(acrobat.play(.swing) && pilot.play(.boost))
-        var anchor: CGPoint?, fuel: CGFloat = 0, travel: CGFloat = 0
+        var anchor: CGPoint?, hooked = false, fuel: CGFloat = 0, travel: CGFloat = 0
         for _ in 0..<300 {
             acrobat.advance(by: PlaySimulation.step)
             pilot.advance(by: PlaySimulation.step)
             if let tether = acrobat.motion.tether {
+                // Each line holds its own anchor; a new line may take another.
                 let point = CGPoint(x: acrobat.foot.x + tether.x * 90, y: acrobat.foot.y + tether.y * 90)
                 if let anchor { #expect(anchor.distance(to: point) < 1.5) }
                 anchor = point
+                hooked = true
                 travel = max(travel, acrobat.foot.x - 96)
+            } else {
+                anchor = nil
             }
             fuel = max(fuel, pilot.motion.thrust)
         }
-        #expect(anchor != nil && travel > 70 && acrobat.motion.tether == nil)
+        #expect(hooked && travel > 70 && acrobat.motion.tether == nil)
         #expect(fuel > 0.85)
         #expect(!acrobat.play(.boost) && !pilot.play(.swing))
     }

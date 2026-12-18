@@ -78,6 +78,16 @@ package struct PlaySimulation: Sendable {
     private var pass: Pass?
     private var ride: PoleRide?
     private var swing: RopeSwing?
+    private var flight: JetFlight?
+    /// Lines the acrobat may still throw before coming down.
+    private var linesLeft = 0
+    private var nextLine = 0.0
+    private var lineSide: CGFloat = 1
+    /// A somersault on the way down: when it started and how long it takes.
+    private var flip: (start: Double, duration: Double)?
+    /// The next landing is taken braced, and when the last one was.
+    private var heroLanding = false
+    private var braced: Double?
     private var nextTrick = 0.0
     private var manualTurnUntil = 0.0
     private var nextApproach = 0.0
@@ -87,11 +97,25 @@ package struct PlaySimulation: Sendable {
     package private(set) var rides = 0
     package var isOnPole: Bool { ride != nil }
     package var isPlayingCatch: Bool { pass != nil }
-    private var occupied: Bool { pass != nil || ride != nil || swing != nil || request != nil || hold != nil }
+    private var occupied: Bool {
+        pass != nil || ride != nil || swing != nil || flight != nil || request != nil || hold != nil
+    }
     private var following: Bool { keen && !occupied && time >= manualTurnUntil }
     package var trickTitle: String? {
         if let ride { return ride.descending ? "폴을 타고 내려오는 중" : "폴을 잡고 올라가는 중" }
-        if swing != nil { return "줄에 매달려 건너는 중" }
+        if let swing { return swing.bitten ? "줄에 매달려 건너는 중" : "줄을 던져 거는 중" }
+        if let flight {
+            switch flight.phase {
+            case .crouch: return "추진기 시동을 거는 중"
+            case .climb: return "추진기로 날아오르는 중"
+            case .cruise: return "추진기로 날아가는 중"
+            case .hover: return "손바닥 추진기로 떠 있는 중"
+            case .descend: return "착지 지점으로 내려가는 중"
+            }
+        }
+        if support == nil, let flip, time >= flip.start { return "공중제비를 도는 중" }
+        if support == nil && linesLeft > 0 { return "다음 줄을 걸 곳을 찾는 중" }
+        if let braced, time - braced < 0.95 { return "한 손을 짚고 착지하는 중" }
         if actor == .jet && intent == .fly { return "추진기로 날아가는 중" }
         if let hold { return hold.thrown == nil ? "던질 곳을 겨누는 중" : "공을 던지는 중" }
         if let pass {
@@ -196,6 +220,10 @@ package struct PlaySimulation: Sendable {
         let more = map.rails.count > world.rails.count
         world = map
         if let trip = ride { followPole(trip, in: map) }
+        if var rope = swing {
+            if rope.follow(map) { swing = rope } else { letGo(rope, chain: false) }
+        }
+        if var trip = flight { trip.follow(map, height: height); flight = trip }
         if !interest.revalidate(in: map, at: time) { nextChoice = min(nextChoice, time + 0.18) }
         let elapsed = max(1.0 / 60, min(0.15, time - lastObserve))
         lastObserve = time
@@ -314,7 +342,7 @@ package struct PlaySimulation: Sendable {
 
     /// A jump requested by the player is an impulse in the same world.
     @discardableResult package mutating func jump() -> Bool {
-        if ride != nil || swing != nil {
+        if ride != nil || swing != nil || flight != nil {
             detach()
             velocity = CGPoint(x: -motor.face * 1.08 * h, y: h)
             aim = nil
@@ -335,7 +363,8 @@ package struct PlaySimulation: Sendable {
     }
 
     private mutating func detach() {
-        ride = nil; swing = nil
+        ride = nil; swing = nil; flight = nil
+        linesLeft = 0; flip = nil; heroLanding = false
         releases += 1
         aimSpeed = .zero; lastAimChange = -100
         if support != nil {
@@ -378,6 +407,14 @@ package struct PlaySimulation: Sendable {
         nextChoice = time + settle + mind.next() * (isPursuing ? 0.16 : curious ? 1.45 : 0.42)
         gaze = min(0.6, max(-0.8, 0.5 - force * 0.14))
         glanceAt = time + 0.24
+        linesLeft = 0; flip = nil
+        if heroLanding {
+            // One knee and one hand down, held for a beat, then up.
+            heroLanding = false
+            braced = time
+            velocity.x = 0
+            nextChoice = max(nextChoice, time + 1.05)
+        }
     }
 
     private mutating func choose(on base: Foothold) {
@@ -781,16 +818,19 @@ package struct PlaySimulation: Sendable {
         if pass != nil { advancePass(dt) }
         let oldFoot = foot
         var traveled: CGFloat = 0
-        if let on = support {
+        if swing != nil {
+            swingStep(dt)
+        } else if flight != nil {
+            flightStep(dt)
+        } else if let on = support {
             traveled = groundStep(dt, on: on)
         } else if ride != nil {
             rideStep(dt)
-        } else if swing != nil {
-            swingStep(dt)
         } else if attached, let plan = aim {
             ascend(dt, plan)
         } else {
-            gripTarget = nil; otherTarget = nil; airStep(dt)
+            gripTarget = nil; otherTarget = nil
+            if !throwNextLine() { airStep(dt) }
         }
         let resting = support != nil && abs(velocity.x) < h * 0.05 && loading == 0
         let cost = attached ? 0.083 : (aim?.intent == .fly ? 0.052 : 0.019 + abs(velocity.x) / h * 0.015)
@@ -875,7 +915,7 @@ extension PlaySimulation {
                 !turn.cheeky || (isCheeky && (actor != .original || stage.isAdult)) else { return false }
         case .toss, .bank: break
         }
-        if ride != nil || swing != nil { detach() }
+        if ride != nil || swing != nil || flight != nil { detach() }
         if support != nil { aim = nil; loading = 0 }
         request = (action, point, time + 14)
         nextChoice = time
@@ -916,7 +956,7 @@ extension PlaySimulation {
     /// the upper part of a divider goes straight into a slide.
     @discardableResult
     package mutating func grabPole(at point: CGPoint) -> Bool {
-        guard actor.canRide(stage: stage), pass == nil, swing == nil, !attached,
+        guard actor.canRide(stage: stage), pass == nil, swing == nil, flight == nil, !attached,
             let line = world.poles.filter({ $0.rect.insetBy(dx: -12, dy: -2).contains(point) })
                 .min(by: { abs($0.x - point.x) < abs($1.x - point.x) }),
             let (bottom, top) = PoleRide.limits(line, in: world, reach: poleReach),
@@ -1184,17 +1224,21 @@ extension PlaySimulation {
             motor.face = game.side
             nextApproach = 0
         case .swing:
-            if let rope = RopeSwing(from: foot, in: world, toward: side) {
-                swing = rope; motor.face = side
-                support = nil; intent = .fly; liftOff = time; skip = base.id
+            // Three lines at most, the first thrown from where it stands.
+            let hand = CGPoint(x: foot.x, y: foot.y + 0.93 * height)
+            if let hook = RopeSwing.hook(from: hand, toward: side, in: world)
+                ?? RopeSwing.hook(from: hand, toward: -side, in: world)
+            {
+                let way: CGFloat = hook.point.x > foot.x ? 1 : -1
+                swing = RopeSwing(hook: hook, side: way, cast: 0.24, letGo: 0.6, remaining: 2, grip: 0.93 * height)
+                motor.face = way; intent = .fly; velocity = .zero
             } else { _ = jump() }
         case .boost:
-            let end = CGPoint(x: world.ground.nearest(foot.x + side * h * 3.7),
-                y: min(world.top - 1.16 * height, foot.y + 1.73 * h))
-            let fly = Aim(edge: nil, end: end, launchX: foot.x, side: side, lift: 0.4 * h,
-                pace: ability.run, intent: .fly)
-            aim = fly; motor.face = side; intent = .fly
-            launch(fly, base: base)
+            if let trip = JetFlight.plan(from: foot, on: base, toward: side, in: world, height: height)
+                ?? JetFlight.plan(from: foot, on: base, toward: -side, in: world, height: height)
+            {
+                flight = trip; motor.face = trip.side; intent = .fly; velocity = .zero
+            } else { _ = jump() }
         case .pole: break
         }
         return travel
@@ -1326,20 +1370,120 @@ extension PlaySimulation {
 
     private mutating func swingStep(_ dt: CGFloat) {
         guard var rope = swing else { return }
+        if !rope.bitten {
+            // The line is in the air. Standing, the acrobat waits for it;
+            // in flight the body keeps falling as it would anyway.
+            rope.wait(dt)
+            if support != nil {
+                velocity = .zero
+            } else {
+                airStep(dt)
+                if support != nil || attached { swing = nil; return }
+            }
+            if rope.reach >= 1 {
+                if let base = support {
+                    skip = base.id
+                    support = nil
+                    velocity = CGPoint(x: rope.side * 1.2 * h, y: 1.5 * h)
+                    liftOff = time
+                }
+                rope.bite(hand: CGPoint(x: foot.x, y: foot.y + rope.grip), velocity: velocity, scale: h)
+            }
+            swing = rope
+            return
+        }
         let old = foot
-        foot = rope.step(dt, from: foot, gravity: g, height: h)
-        foot.x = world.ground.nearest(foot.x)
-        foot.y = min(world.top - h * 1.04, max(world.ground.y, foot.y))
+        let hand = rope.step(dt, gravity: g, lowest: world.ground.y + rope.grip + 0.1 * h, scale: h)
+        foot.x = world.ground.nearest(hand.x)
+        foot.y = min(world.top - h * 1.04, max(world.ground.y, hand.y - rope.grip))
         velocity = CGPoint(x: (foot.x - old.x) / dt, y: (foot.y - old.y) / dt)
-        let atEnd = rope.age > 0.42 && rope.side * rope.rate < 0.45
-        if atEnd || rope.age >= 2.5 {
-            swing = nil
-            intent = .descend
-            velocity.x = rope.side * max(1.12 * h, abs(velocity.x))
-            velocity.y = min(1.1 * h, velocity.y)
-            liftOff = time
-            skip = nil
-        } else { swing = rope }
+        let arc = rope.velocity
+        let fall = (arc.y + sqrt(max(0, arc.y * arc.y + 2 * g * (foot.y - world.ground.y)))) / g
+        let limit = rope.side > 0 ? world.ground.high - 0.8 * h : world.ground.low + 0.8 * h
+        let clear = (foot.x + arc.x * 1.08 * fall - limit) * rope.side < 0
+        if rope.shouldLetGo(clear: clear) { letGo(rope, chain: true) } else { swing = rope }
+    }
+
+    /// Off the rope with the speed of the arc. Another line follows if
+    /// any are left and there is room ahead; otherwise a somersault and a
+    /// braced landing.
+    private mutating func letGo(_ rope: RopeSwing, chain: Bool) {
+        swing = nil
+        guard rope.bitten else { return }
+        let arc = rope.velocity
+        // The top of the flight stays a body clear of the top of the screen.
+        let rise = sqrt(2 * g * max(0, world.top - 1.08 * h - foot.y))
+        velocity = CGPoint(x: max(-5 * h, min(5 * h, arc.x * 1.08)), y: max(-3 * h, min(rise, 3.4 * h, arc.y * 1.08)))
+        intent = .descend; liftOff = time; skip = nil
+        let room = rope.side > 0 ? world.ground.high - foot.x : foot.x - world.ground.low
+        linesLeft = chain && room > 2.2 * h ? rope.remaining : 0
+        lineSide = rope.side
+        nextLine = time + 0.16
+        heroLanding = true
+        if linesLeft == 0 { somersault() }
+    }
+
+    /// Near the top of the flight, throw the next line if an edge is in
+    /// reach ahead. Gives up once the body is falling fast.
+    private mutating func throwNextLine() -> Bool {
+        guard linesLeft > 0, time >= nextLine, velocity.y < 1.2 * h else { return false }
+        let grip = 0.93 * height
+        let hand = CGPoint(x: foot.x + velocity.x * 0.1, y: foot.y + grip + velocity.y * 0.1)
+        guard let hook = RopeSwing.hook(from: hand, toward: lineSide, in: world) else {
+            if velocity.y < -0.4 * h { linesLeft = 0; somersault() }
+            return false
+        }
+        let last = linesLeft == 1
+        swing = RopeSwing(hook: hook, side: lineSide, cast: 0.14, letGo: last ? 0.78 : 0.6,
+            remaining: linesLeft - 1, grip: grip)
+        linesLeft = 0
+        motor.face = lineSide
+        swingStep(PlaySimulation.step)
+        return true
+    }
+
+    /// A forward turn timed to finish before the feet come down.
+    private mutating func somersault() {
+        var p = foot, v = velocity, t: CGFloat = 0
+        let step: CGFloat = 1.0 / 60
+        while t < 2.5 {
+            let a = p
+            v.y -= g * step
+            p.x += v.x * step; p.y += v.y * step
+            t += step
+            if v.y <= 0, p.y <= world.ground.y || world.impact(from: a, to: p, passing: skip) != nil { break }
+        }
+        // Start late on a long drop, so the turn ends just before the feet land.
+        guard t >= 0.42 else { return }
+        let turn = min(0.78, 0.82 * t)
+        flip = (time + Double(max(0, t - turn - 0.08)), Double(turn))
+    }
+
+    private mutating func flightStep(_ dt: CGFloat) {
+        guard var trip = flight else { return }
+        let before = foot
+        let (p, v) = trip.step(dt, foot: foot, velocity: velocity, in: world, height: height, time: time)
+        flight = trip
+        if trip.phase == .crouch { velocity = .zero; return }
+        if let base = support {
+            skip = base.id; support = nil; liftOff = time; intent = .fly
+        }
+        foot = CGPoint(x: p.x, y: max(world.ground.y, p.y)); velocity = v
+        guard trip.phase == .descend else { return }
+        heroLanding = true
+        let edge = trip.target
+        if before.y >= edge.y, foot.y <= edge.y, abs(foot.x - trip.landX) < 0.3 * h {
+            flight = nil
+            landed(on: edge, at: edge.nearest(foot.x))
+        } else if let (edge, x) = world.impact(from: before, to: foot, passing: nil) {
+            flight = nil
+            landed(on: edge, at: x)
+        } else if foot.y <= world.ground.y {
+            flight = nil
+            landed(on: world.ground, at: foot.x)
+        } else if trip.since > 3 {
+            flight = nil; intent = .descend
+        }
     }
 
     private mutating func poseTrick(_ dt: CGFloat) {
@@ -1352,8 +1496,35 @@ extension PlaySimulation {
         motor.pose.tether = swing.map {
             CGPoint(x: ($0.anchor.x - foot.x) / height, y: ($0.anchor.y - foot.y) / height)
         }
-        let thrust: CGFloat = actor == .jet && intent == .fly && support == nil ? 1 : 0
+        motor.pose.tetherReach = swing?.reach ?? 1
+        // Knees bend before the takeoff: under the turbines, or as the line flies.
+        if let flight, flight.phase == .crouch {
+            motor.pose.load = max(motor.pose.load, min(1, flight.since / 0.16))
+        } else if let swing, !swing.bitten, support != nil {
+            motor.pose.load = max(motor.pose.load, 0.6 * swing.reach)
+        }
+        var thrust: CGFloat = actor == .jet && intent == .fly && support == nil ? 1 : 0
+        var palms: CGFloat = 0
+        if let flight { (thrust, palms) = flight.thrust }
         motor.pose.thrust += (thrust - motor.pose.thrust) * (1 - exp(-14 * dt))
+        motor.pose.palmThrust += (palms - motor.pose.palmThrust) * (1 - exp(-12 * dt))
+        if let turn = flip {
+            let u = max(0, min(1, (time - turn.start) / turn.duration))
+            motor.pose.tumble = 2 * .pi * CGFloat(u * u * (3 - 2 * u))
+            if u >= 1 || support != nil { flip = nil; motor.pose.tumble = 0 }
+        } else {
+            motor.pose.tumble = 0
+        }
+        if let start = braced {
+            let u = time - start
+            let down = min(1, u / 0.07), up = max(0, min(1, (u - 0.5) / 0.45))
+            motor.pose.brace = CGFloat(down * (1 - up * up * (3 - 2 * up)))
+            motor.pose.braceAge = CGFloat(u)
+            if u > 0.95 { braced = nil }
+        } else {
+            motor.pose.brace = 0
+            motor.pose.braceAge = 0
+        }
         guard let pass else { return }
         if let handling = pass.handling {
             if let phase = pass.pickupPhase(at: time), let toy = looseBall {
@@ -1433,7 +1604,7 @@ extension PlaySimulation {
     package var aimsPasses: Bool { actor == .football }
     /// Whether it could bring the ball up to throw just now.
     package var canTakeAim: Bool {
-        aimsPasses && support != nil && !attached && pass == nil && ride == nil && swing == nil
+        aimsPasses && support != nil && !attached && pass == nil && ride == nil && swing == nil && flight == nil
     }
     package var isAiming: Bool { hold != nil }
     /// The arm has started forward. Nothing calls it back.
@@ -1532,7 +1703,7 @@ extension PlaySimulation {
 
     private mutating func advanceAim(_ dt: CGFloat) {
         guard var now = hold else { return }
-        guard support != nil, !attached, pass == nil, ride == nil, swing == nil else { hold = nil; return }
+        guard support != nil, !attached, pass == nil, ride == nil, swing == nil, flight == nil else { hold = nil; return }
         guard let thrown = now.thrown else {
             if request != nil { hold = nil; return }
             let wanted = wantedThrow(&now)
