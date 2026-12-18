@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>개인정보 안내 · LIL LOOP</title>
+<meta name="description" content="LIL LOOP가 이 Mac에서 읽는 정보와 파일에 남기는 정보를 소스 코드에서 확인한 범위로 안내합니다.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151617" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://lilloop.app/privacy/">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<header class="menubar">
+  <div class="menubar-inner">
+    <a class="menubar-app" href="/">LIL LOOP</a>
+    <nav class="menubar-menus" aria-label="섹션">
+      <a href="/#play">놀이</a>
+      <a href="/#menubar">메뉴 막대</a>
+      <a href="/#growth">성장</a>
+      <a href="/#privacy">개인정보</a>
+      <a href="/#get">받기</a>
+    </nav>
+    <details class="status">
+      <summary aria-label="LIL LOOP 상태 열기"><span class="loop-mark" aria-hidden="true">∞</span></summary>
+      <div class="status-panel">
+        <p class="status-title">LIL LOOP</p>
+        <p class="status-state">설치 파일 준비 중</p>
+        <p class="status-note">아직 다운로드할 수 없습니다.</p>
+        <hr>
+        <a href="/">소개로 돌아가기</a>
+        <a href="/#get">요구 사항 보기</a>
+      </div>
+    </details>
+  </div>
+</header>
+
+<main id="main" class="doc">
+  <div class="wrap">
+    <h1>개인정보 안내</h1>
+    <p class="lead">LIL LOOP가 이 Mac에서 무엇을 읽고 무엇을 파일에 남기는지 적습니다. 개발 중인 버전 0.3.0의 소스 코드와 빌드한 실행 파일에서 확인한 내용만 담았습니다.</p>
+    <p class="meta">2026년 12월 18일 확인 · 앱은 아직 배포 전입니다.</p>
+
+    <h2>네트워크</h2>
+    <p>앱의 소스 코드에는 네트워크 요청을 만드는 코드가 없고, 빌드한 실행 파일도 네트워크 함수를 불러오지 않습니다. 계정을 만들거나 로그인하는 기능이 없습니다.</p>
+
+    <h2>처음 상태</h2>
+    <ul>
+      <li>앱 사용 시간 기록은 꺼져 있습니다.</li>
+      <li>윈도우와 상자 위치 읽기는 꺼져 있습니다.</li>
+      <li>화면 자동 인식은 직접 선택해야 켜집니다.</li>
+      <li>허용 앱 목록은 비어 있습니다. 목록에 없는 앱은 항상 거부로 처리합니다.</li>
+      <li>내 사진을 데스크톱에 표시하는 설정과 효과음은 꺼져 있습니다.</li>
+    </ul>
+
+    <h2>기능을 켰을 때 읽는 정보</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th scope="col">기능</th><th scope="col">읽는 정보</th><th scope="col">읽지 않는 것</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">화면 자동 인식</th><td>macOS 화면 기록 권한으로 받은 보이는 창의 이미지. 이 Mac에서 글자가 있는 영역과 선의 위치를 구합니다.</td><td>글자를 문장으로 읽는 요청은 쓰지 않습니다. 실시간 인식 경로에는 이미지를 파일로 쓰는 코드가 없습니다.</td></tr>
+          <tr><th scope="row">창 윗변에 올려놓기</th><td>화면에 보이는 창의 번호, 위치와 크기, 겹치는 층, 소유 프로세스 번호</td><td>창 제목과 앱 이름 항목은 요청하지 않습니다.</td></tr>
+          <tr><th scope="row">커서 따라가기와 입력 감지</th><td>포인터의 현재 위치, 마지막 키·마우스 입력 이후 지난 시간</td><td>키 입력 내용을 받는 전역 모니터나 이벤트 탭이 없습니다.</td></tr>
+          <tr><th scope="row">등록한 사이트만 기록</th><td>사이트 규칙을 등록한 브라우저에서 손쉬운 사용으로 읽은 현재 문서의 주소. 등록한 도메인 규칙과 대조해 분류를 구합니다.</td><td>사이트 규칙이 없는 앱에서는 주소를 읽지 않습니다. 대조가 끝나면 분류 결과만 남기고 주소는 남기지 않습니다.</td></tr>
+          <tr><th scope="row">내 사진 쓰기</th><td>파일 선택 창에서 직접 고른 사진. 이 Mac에서 긴 변 960픽셀 이하로 줄여 PNG로 다시 만듭니다.</td><td>원본 파일의 경로와 사진에 들어 있던 메타데이터는 저장하지 않습니다.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>마이크 입력과 음성 인식 기능을 쓰지 않습니다. 오디오는 효과음 재생에만 씁니다.</p>
+    <p>빌드한 실행 파일은 클릭이나 키 입력을 만들어 보내는 함수와, 손쉬운 사용으로 다른 앱의 동작을 실행하거나 값을 바꾸는 함수를 불러오지 않습니다.</p>
+
+    <h2>파일에 남는 정보</h2>
+    <p>모든 기록은 <code>~/Library/Application Support/LilLoop</code> 폴더에 있습니다. 게임 상태는 <code>state.json</code>, 직접 고른 사진의 사본은 <code>Portraits</code> 폴더의 PNG 파일입니다. 폴더는 소유자만 열 수 있게(0700), 파일은 소유자만 읽고 쓸 수 있게(0600) 만듭니다. 파일을 암호화하지는 않습니다.</p>
+    <ul>
+      <li>활동 기록 한 건에는 날짜, 이름, 누적 시간, 분류, 앱 식별자가 들어갑니다.</li>
+      <li>앱 규칙에는 앱 식별자와 이름, 시간 분류, 위치 읽기 허용 여부, 제외 여부, 등록한 사이트 규칙이 들어갑니다.</li>
+      <li>활동 기록은 오늘을 포함한 최근 30일치만 유지합니다.</li>
+    </ul>
+
+    <h2>다른 프로그램으로 넘기는 정보</h2>
+    <p><strong>Codex CLI로 선택</strong>을 직접 고른 경우에만, 이 Mac에 설치된 <code>codex</code> 명령을 실행해 후보 목록을 넘깁니다. 후보 하나에는 번호, 동작(손 뻗기 또는 앉기), 대상과 받침의 종류, 포인터가 가까운지 여부, 크기 구분(작음·중간·큼)만 들어갑니다. 좌표, 화면 이미지, 글자, 파일 경로, 프로세스 정보는 넣지 않습니다.</p>
+    <p>넘긴 뒤의 처리는 그 CLI와 계정의 설정을 따릅니다.</p>
+
+    <h2>멈추기</h2>
+    <p>감지 전체를 멈추는 일시 정지 설정이 있습니다. 켜져 있는 동안에는 시간 기록, 사이트 대조, 위치 읽기가 동작하지 않습니다. macOS 권한은 시스템 설정의 개인정보 보호 및 보안에서 회수할 수 있습니다.</p>
+
+    <h2>이 웹사이트</h2>
+    <p>lilloop.app의 페이지는 쿠키를 설정하지 않고, 분석 도구와 외부 글꼴, 다른 도메인의 리소스를 불러오지 않습니다.</p>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p>© 2026 LIL LOOP</p>
+    <p><a href="/">소개로 돌아가기</a></p>
+  </div>
+</footer>
+
+<script src="/site.js" defer></script>
+</body>
+</html>

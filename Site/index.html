@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LIL LOOP · Mac 화면 위를 돌아다니는 데스크톱 캐릭터</title>
+<meta name="description" content="LIL LOOP는 Mac 메뉴 막대에서 실행되는 데스크톱 캐릭터입니다. 캐릭터가 다른 앱의 창과 버튼 위를 걷고, 뛰어 건너고, 걸터앉습니다.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151617" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://lilloop.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="LIL LOOP">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:url" content="https://lilloop.app/">
+<meta property="og:title" content="LIL LOOP · Mac 화면 위를 돌아다니는 데스크톱 캐릭터">
+<meta property="og:description" content="캐릭터가 다른 앱의 창과 버튼 위를 걷고, 뛰어 건너고, 걸터앉습니다.">
+<meta property="og:image" content="https://lilloop.app/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<header class="menubar">
+  <div class="menubar-inner">
+    <a class="menubar-app" href="/">LIL LOOP</a>
+    <nav class="menubar-menus" aria-label="섹션">
+      <a href="#play">놀이</a>
+      <a href="#menubar">메뉴 막대</a>
+      <a href="#growth">성장</a>
+      <a href="#privacy">개인정보</a>
+      <a href="#get">받기</a>
+    </nav>
+    <details class="status">
+      <summary aria-label="LIL LOOP 상태 열기"><span class="loop-mark" aria-hidden="true">∞</span></summary>
+      <div class="status-panel">
+        <p class="status-title">LIL LOOP</p>
+        <p class="status-state">설치 파일 준비 중</p>
+        <p class="status-note">아직 다운로드할 수 없습니다.</p>
+        <hr>
+        <a href="#play">화면에서 놀기</a>
+        <a href="#menubar">메뉴 막대에서 쓰기</a>
+        <a href="#growth">아기의 성장 단계</a>
+        <hr>
+        <a href="#get">요구 사항 보기</a>
+        <a href="/privacy/">개인정보 안내</a>
+      </div>
+    </details>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero">
+  <div class="wrap">
+    <h1>다른 앱의 창 위를<br>걷고, 뛰고, 앉습니다.</h1>
+    <p class="lead">LIL LOOP는 Mac 메뉴 막대에서 실행되는 데스크톱 캐릭터입니다. 캐릭터는 창의 윗변과 버튼, 글줄을 딛고 화면을 돌아다닙니다.</p>
+    <p class="availability"><span class="availability-dot" aria-hidden="true"></span>macOS용 설치 파일을 준비하고 있습니다. 아직 다운로드할 수 없습니다.</p>
+  </div>
+  <div class="wrap wrap-wide">
+    <figure class="screen">
+      <div class="screen-film">
+        <video id="hero-video" muted loop playsinline autoplay preload="metadata" width="1280" height="768" poster="/assets/free-play-poster.webp" aria-label="치즈 고양이와 앵무새가 예시 창 두 개의 윗변과 버튼 위를 건너다니는 화면">
+          <source src="/assets/free-play.mp4" type="video/mp4">
+        </video>
+        <button class="screen-toggle" type="button" data-video="hero-video" aria-pressed="false">일시 정지</button>
+      </div>
+      <figcaption>앱이 그린 예시 창 두 개에서 치즈 고양이와 앵무새가 차례로 노는 22초입니다.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="play">
+  <div class="wrap split">
+    <div class="split-text">
+      <h2>화면에 보이는 것이 발판이 됩니다</h2>
+      <p>캐릭터는 바닥을 달리고 창과 카드, 버튼의 윗변으로 뛰어 건너갑니다. 뛰어서 손이 닿는 모서리만 짚고 올라서고, 닿지 않는 높은 벽은 그 앞을 지나갑니다.</p>
+      <p>창을 옮기면 따라오고, 닫거나 다른 창으로 가리면 떨어집니다. 끌어서 놓으면 아래로 가속하다가 처음 만난 발판에 착지합니다.</p>
+      <ul class="facts">
+        <li>포인터를 따라오거나 스스로 다음 발판을 고릅니다.</li>
+        <li>클릭을 가리지 않도록 포인터 바로 위가 아니라 옆에 섭니다.</li>
+        <li>캐릭터가 버튼을 건드려도 다른 앱에 클릭을 보내지 않습니다.</li>
+      </ul>
+    </div>
+    <figure class="split-media cast">
+      <img src="/assets/animals.webp" width="1480" height="598" loading="lazy" alt="동물 캐릭터 열 종: 치즈 고양이, 턱시도 고양이, 샴 고양이, 웰시 코기, 여우, 병아리, 청둥오리, 부엉이, 앵무새, 퍼핀">
+      <figcaption>앱에 들어 있는 실사풍 캐릭터 20종 가운데 동물 열 종입니다.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="menubar">
+  <div class="wrap split">
+    <div class="split-text">
+      <h2>메뉴 막대의 ∞에서 씁니다</h2>
+      <p>윈도우는 처음 한 번만 열면 됩니다. 그 뒤로는 메뉴 막대의 ∞와 데스크톱의 캐릭터만으로 사용합니다.</p>
+    </div>
+    <ul class="facts facts-flush">
+      <li>∞를 누르면 패널이 열립니다. 캐릭터를 우클릭해도 메뉴가 열립니다.</li>
+      <li>윈도우를 닫으면 Dock 아이콘이 사라지고 ∞와 캐릭터만 남습니다.</li>
+      <li>시스템의 라이트·다크 모드와 강조색을 따릅니다.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" id="growth">
+  <div class="wrap">
+    <div class="band-head">
+      <h2>아기 캐릭터에는 성장 단계가 있습니다</h2>
+      <p>아기는 생후 8개월에서 시작해 일곱 단계를 거칩니다. 성장이 진행되면 ‘사계절’ 속도 기준으로 14일 뒤 두 살, 90일 뒤 어른, 365일 뒤 65세가 됩니다. 단계가 바뀌면 모습과 키가 달라집니다.</p>
+    </div>
+    <ol class="ages">
+      <li><span class="age">아기</span><span class="age-note">생후 8개월</span></li>
+      <li><span class="age">유아</span><span class="age-note">2세부터</span></li>
+      <li><span class="age">어린이</span><span class="age-note">6세부터</span></li>
+      <li><span class="age">청소년</span><span class="age-note">13세부터</span></li>
+      <li><span class="age">어른</span><span class="age-note">19세부터</span></li>
+      <li><span class="age">중년</span><span class="age-note">40세부터</span></li>
+      <li><span class="age">노년</span><span class="age-note">65세부터</span></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" id="privacy">
+  <div class="wrap">
+    <div class="band-head">
+      <h2>권한 없이 시작합니다</h2>
+      <p>처음 설치하면 화면 자동 인식, 앱 사용 시간 기록, 창 위치 읽기는 모두 꺼져 있습니다. 필요한 범위만 직접 켭니다.</p>
+    </div>
+    <ul class="pledges">
+      <li>
+        <h3>계정과 서버가 없습니다</h3>
+        <p>앱은 네트워크 연결을 만들지 않습니다. 기록은 이 Mac의 파일로 저장합니다.</p>
+      </li>
+      <li>
+        <h3>화면은 기기에서만 분석합니다</h3>
+        <p>화면 자동 인식을 켜면 보이는 창에서 글줄과 버튼의 위치만 구합니다. 글자를 읽지 않고, 창 이미지를 파일로 남기지 않습니다.</p>
+      </li>
+      <li>
+        <h3>다른 앱을 조작하지 않습니다</h3>
+        <p>다른 앱에 클릭이나 키 입력을 보내지 않습니다. 마이크를 쓰지 않고 키 입력 내용을 받지 않습니다.</p>
+      </li>
+    </ul>
+    <p class="aside">다른 프로그램으로 정보가 나가는 경우는 하나입니다. ‘Codex CLI로 선택’을 직접 고르면 후보의 종류와 크기 구분 같은 제한된 항목을 이 Mac에 설치된 Codex CLI에 넘깁니다. <a href="/privacy/">개인정보 안내 전문</a></p>
+  </div>
+</section>
+
+<section class="band band-get" id="get">
+  <div class="wrap get">
+    <div class="get-text">
+      <h2>설치 파일을 준비하고 있습니다</h2>
+      <p>지금은 내려받을 수 있는 파일이 없습니다. 검증을 마친 설치 파일이 준비되면 이 자리에서 받을 수 있습니다.</p>
+    </div>
+    <dl class="requirements">
+      <div><dt>운영 체제</dt><dd>macOS 14 이상</dd></div>
+      <div><dt>프로세서</dt><dd>Apple Silicon</dd></div>
+      <div><dt>화면 자동 인식</dt><dd>macOS 15.2 이상</dd></div>
+      <div><dt>언어</dt><dd>한국어</dd></div>
+    </dl>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p>© 2026 LIL LOOP</p>
+    <p><a href="/privacy/">개인정보 안내</a></p>
+  </div>
+</footer>
+
+<script src="/site.js" defer></script>
+</body>
+</html>
