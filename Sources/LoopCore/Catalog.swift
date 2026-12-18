@@ -101,19 +101,30 @@ package extension DesktopActor {
 }
 
 package extension Game {
-    /// What the player has, in the store's order. A save from before the
-    /// store has the person it was made for and whatever it was wearing.
-    var owned: [DesktopActor] {
+    /// What the player got without paying, in the store's order. A save from
+    /// before the store has the person it was made for and whatever it was
+    /// wearing.
+    var free: [DesktopActor] {
         let have = Set(collection ?? [.original, preferences.desktop.character])
+        return DesktopActor.allCases.filter(have.contains)
+    }
+
+    /// What the player has: what was free and what was bought. The two are
+    /// kept apart, so that a refund takes back exactly what it paid for.
+    var owned: [DesktopActor] {
+        guard let licensed, !licensed.isEmpty else { return free }
+        let have = Set(free).union(licensed)
         return DesktopActor.allCases.filter(have.contains)
     }
     func owns(_ actor: DesktopActor) -> Bool { owned.contains(actor) }
 
-    /// Free while nothing has a price.
+    /// Free while nothing has a price. Where a storefront is in force,
+    /// whatever it charges for has to be bought.
     @discardableResult
-    mutating func acquire(_ actor: DesktopActor) -> Bool {
-        guard !owns(actor), actor.price == nil else { return owns(actor) }
-        collection = owned + [actor]
+    mutating func acquire(_ actor: DesktopActor, in storefront: Storefront? = nil) -> Bool {
+        guard !owns(actor) else { return true }
+        guard actor.price == nil, storefront?.charges(for: actor) != true else { return false }
+        collection = free + [actor]
         return true
     }
 
@@ -121,8 +132,9 @@ package extension Game {
     @discardableResult
     mutating func use(_ actor: DesktopActor) -> Bool {
         guard owns(actor) else { return false }
-        // An earlier save works out what it has from what it wears.
-        collection = owned
+        // An earlier save works out what it has from what it wears. What
+        // was bought is not written down with it.
+        collection = free
         preferences.desktop.character = actor
         return true
     }

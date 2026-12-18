@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import LoopCore
 import LoopArt
+import LoopStore
 
 @main
 struct Entry {
@@ -124,6 +125,8 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var sleepReasons = Set<String>()
     private var diagnostic = false
     private var renderingOnly = false
+    /// `lilloop://purchase` arrived before there was a model to tell.
+    private var returned = false
     private let korean = Locale(identifier: "ko_KR")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -143,27 +146,39 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             return
         }
         let now = Date()
-        let store: LocalStore? = diagnostic ? nil : .live
+        // Off unless the build was made to sell. A sandbox run of a
+        // development build keeps its own save, so the real one is untouched.
+        let site =
+            diagnostic
+            ? nil
+            : StoreSite.resolve(
+                salesFlag: Bundle.main.object(forInfoDictionaryKey: "LLStoreSales") as? Bool == true,
+                variables: ProcessInfo.processInfo.environment)
+        let place = site.map { LocalStore(directory: $0.saveDirectory(beside: LocalStore.live.directory)) } ?? .live
+        let store: LocalStore? = diagnostic ? nil : place
         do {
             let existing = store.map { FileManager.default.fileExists(atPath: $0.file.path) } ?? false
             let game = try store?.load(now: now) ?? Game(now: now)
             let mode: SetupMode? =
                 game.isSetUp ? nil : (existing && game.hasPlayHistory ? .previousVersion : .firstMeeting)
-            model = Model(game: game, now: now, store: store, setup: mode)
+            model = Model(
+                game: game, now: now, store: store, setup: mode,
+                purchases: site.map { Purchases(site: $0, directory: place.directory) })
         } catch {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
             let warning = NSAlert()
             warning.messageText = "저장된 기록을 열 수 없습니다."
-            warning.informativeText = "\(error.localizedDescription)\n기존 파일은 그대로 두었습니다.\n\(LocalStore.live.file.path)"
+            warning.informativeText = "\(error.localizedDescription)\n기존 파일은 그대로 두었습니다.\n\(place.file.path)"
             warning.addButton(withTitle: "폴더 열기")
             warning.addButton(withTitle: "종료")
             if warning.runModal() == .alertFirstButtonReturn {
-                NSWorkspace.shared.open(LocalStore.live.directory)
+                NSWorkspace.shared.open(place.directory)
             }
             NSApp.terminate(nil)
             return
         }
+        model.till.open = { NSWorkspace.shared.open($0) }
         director = Director(model: model)
         director.windows.enabled = !diagnostic
         monitor = ActivityObserver(model: model)
@@ -247,7 +262,26 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         timer.tolerance = 0.12
         RunLoop.main.add(timer, forMode: .common)
         pulse = timer
+        model.startStore()
+        if returned { backFromCheckout() }
     }
+
+    /// The checkout page's way back: `lilloop://purchase`. It brings the
+    /// store forward and asks the server. It carries no purchase.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.contains(where: { $0.scheme?.lowercased() == "lilloop" && $0.host?.lowercased() == "purchase" })
+        else { return }
+        if model == nil || pulse == nil { returned = true } else { backFromCheckout() }
+    }
+
+    private func backFromCheckout() {
+        returned = false
+        guard !diagnostic, model.purchases != nil else { return }
+        showHome(page: .store)
+        model.returnedFromCheckout()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { model?.refreshPurchases(.activation) }
 
     @objc private func tick() {
         // Locking without display sleep may leave the login session

@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import LoopCore
 import LoopArt
+import LoopStore
 
 enum Page: String, Identifiable, CaseIterable, Hashable {
     case home = "홈", goals = "목표", album = "타임라인", activity = "활동", store = "스토어"
@@ -131,8 +132,20 @@ final class Model {
     @ObservationIgnored private var dirty = false
     @ObservationIgnored private var latestSave = Date.distantPast
     @ObservationIgnored private var selection = 0
+    /// What the store charges for. Nil in a build that does not sell: every
+    /// character is free to take. See Purchasing.swift.
+    var storefront: Storefront?
+    /// A checkout was opened in the browser and the server has not said
+    /// what came of it.
+    var awaitingPayment = false
+    @ObservationIgnored let purchases: Purchases?
+    @ObservationIgnored var till = Till()
 
-    init(game: Game, now: Date = Date(), store: LocalStore? = nil, setup: SetupMode? = nil) {
+    init(
+        game: Game, now: Date = Date(), store: LocalStore? = nil, setup: SetupMode? = nil, purchases: Purchases? = nil
+    ) {
+        self.purchases = purchases
+        storefront = purchases == nil ? nil : .closed
         self.setup = setup
         photos = PersonalAlbum(saved: game.portraits, store: store)
         self.game = game
@@ -373,11 +386,14 @@ final class Model {
         }
     }
 
-    /// The store. Nothing has a price yet, so getting one is immediate.
+    /// The store. Where nothing has a price, getting one is immediate. What
+    /// the storefront charges for is bought: `buy` in Purchasing.swift.
     func acquire(_ actor: DesktopActor) {
         guard !game.owns(actor) else { return }
-        guard actor.price == nil else { return notify("아직 구입할 수 없습니다.") }
-        update { $0.acquire(actor) }
+        guard actor.price == nil, storefront?.charges(for: actor) != true else {
+            return notify("아직 구입할 수 없습니다.")
+        }
+        update { $0.acquire(actor, in: storefront) }
         notify("\(actor.title.object) 받았습니다.")
     }
 

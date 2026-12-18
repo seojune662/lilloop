@@ -22,10 +22,23 @@
 	<string>LIL LOOP</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>studio.lilloop.companion.purchase</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>lilloop</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleShortVersionString</key>
 	<string>0.3.0</string>
 	<key>CFBundleVersion</key>
 	<string>3</string>
+	<key>LLStoreSales</key>
+	<false/>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSMultipleInstancesProhibited</key>

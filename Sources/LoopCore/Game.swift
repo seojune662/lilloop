@@ -76,6 +76,9 @@ package struct Game: Codable, Sendable, Equatable {
     package var ancestors: [Companion] = []
     /// The characters the player has. Absent in saves from before the store.
     package var collection: [DesktopActor]?
+    /// The characters that were bought, as the store's server last confirmed
+    /// them. Absent until something is bought. See Storefront.swift.
+    package var licensed: [DesktopActor]?
     package var preferences = Preferences()
     /// Stage portraits and family photos are shared local display preferences.
     package var portraits: PortraitSelection?

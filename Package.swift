@@ -14,8 +14,13 @@ let package = Package(
         // and tests; the game compiles the same sources.
         .target(name: "CensusKit", path: "Research/ScreenCensus/Sources/CensusKit"),
         .target(name: "LoopCensus", dependencies: ["LoopCore", "CensusKit"]),
-        .executableTarget(name: "LilLoop", dependencies: ["LoopCore", "LoopArt", "LoopCensus", "CensusKit"]),
+        // The store: what the server sells and what was bought. Foundation
+        // only, and unused unless the build was made to sell.
+        .target(name: "LoopStore", dependencies: ["LoopCore"]),
+        .executableTarget(
+            name: "LilLoop", dependencies: ["LoopCore", "LoopArt", "LoopCensus", "CensusKit", "LoopStore"]),
         .testTarget(name: "LoopCoreTests", dependencies: ["LoopCore", "LoopArt"]),
+        .testTarget(name: "LoopStoreTests", dependencies: ["LoopStore", "LoopCore"]),
         .testTarget(name: "LoopCensusTests", dependencies: ["LoopCensus", "LoopCore", "CensusKit"]),
     ]
 )

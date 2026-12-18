@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko" data-environment="live" data-state="loading">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>결제 · LIL LOOP</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151617" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/pay/pay.css">
+</head>
+<body>
+<header class="menubar">
+  <div class="menubar-inner">
+    <a class="menubar-app" href="/"><span class="loop-mark" aria-hidden="true">∞</span>LIL LOOP</a>
+    <div class="menubar-extras">
+      <nav class="lang" aria-label="언어 · Language">
+        <a href="#ko" lang="ko" hreflang="ko" data-language="ko">한국어</a>
+        <a href="#en" lang="en" hreflang="en" data-language="en">English</a>
+      </nav>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="doc pay">
+  <div class="wrap">
+    <section data-lang="ko">
+      <h1>결제</h1>
+      <p class="lead" data-when="loading">결제 창을 여는 중입니다.</p>
+      <div data-when="open" hidden>
+        <p class="lead">결제 창에서 결제를 진행해 주십시오.</p>
+        <p>창이 보이지 않으면 다시 열 수 있습니다.</p>
+        <p><button class="pay-button" type="button" data-reopen>결제 창 다시 열기</button></p>
+      </div>
+      <div data-when="done" hidden>
+        <p class="lead">결제가 끝났습니다.</p>
+        <p>LIL LOOP로 돌아가면 구매한 캐릭터가 스토어에 추가됩니다. 반영까지 몇 초 걸릴 수 있습니다.</p>
+        <p><a class="pay-button" data-return href="lilloop://purchase">LIL LOOP로 돌아가기</a></p>
+      </div>
+      <div data-when="left" hidden>
+        <p class="lead">결제를 마치지 않았습니다.</p>
+        <p><button class="pay-button" type="button" data-reopen>결제 창 다시 열기</button></p>
+      </div>
+      <p class="lead" data-when="missing" hidden>이 페이지는 LIL LOOP 앱의 스토어에서 구매를 시작하면 열립니다.</p>
+      <p class="lead" data-when="closed" hidden>지금은 결제를 받고 있지 않습니다.</p>
+      <p class="lead" data-when="failed" hidden>결제 창을 열지 못했습니다. 잠시 뒤 앱의 스토어에서 다시 시도해 주십시오.</p>
+      <p class="pay-help">결제는 Paddle이 처리합니다. <a href="/pricing/">가격</a>과 <a href="/refund/">환불 정책</a>을 확인할 수 있습니다.</p>
+    </section>
+    <section lang="en" data-lang="en" hidden>
+      <h1>Checkout</h1>
+      <p class="lead" data-when="loading">Opening the checkout.</p>
+      <div data-when="open" hidden>
+        <p class="lead">Complete your payment in the checkout.</p>
+        <p>If you cannot see it, you can open it again.</p>
+        <p><button class="pay-button" type="button" data-reopen>Open the checkout again</button></p>
+      </div>
+      <div data-when="done" hidden>
+        <p class="lead">Your payment is complete.</p>
+        <p>Go back to LIL LOOP and the characters you bought will be in the store. This can take a few seconds.</p>
+        <p><a class="pay-button" data-return href="lilloop://purchase">Back to LIL LOOP</a></p>
+      </div>
+      <div data-when="left" hidden>
+        <p class="lead">The payment was not completed.</p>
+        <p><button class="pay-button" type="button" data-reopen>Open the checkout again</button></p>
+      </div>
+      <p class="lead" data-when="missing" hidden>This page opens when you start a purchase from the store in the LIL LOOP app.</p>
+      <p class="lead" data-when="closed" hidden>Purchases are not open at the moment.</p>
+      <p class="lead" data-when="failed" hidden>The checkout could not be opened. Please try again from the store in the app in a little while.</p>
+      <p class="pay-help">Payments are handled by Paddle. See <a href="/en/pricing/">pricing</a> and the <a href="/en/refund/">refund policy</a>.</p>
+    </section>
+    <noscript><p class="note">결제 창을 열려면 JavaScript가 필요합니다. · The checkout needs JavaScript.</p></noscript>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p>© 2026 Beast Bowl Studio</p>
+    <nav class="footer-links" aria-label="가격과 정책 · Pricing and policies">
+      <a href="/pricing/">가격</a>
+      <a href="/terms/">이용약관</a>
+      <a href="/privacy/">개인정보 처리방침</a>
+      <a href="/refund/">환불 정책</a>
+      <a href="mailto:hi@playbeastbowl.com">hi@playbeastbowl.com</a>
+    </nav>
+    <p class="footer-note">LIL LOOP는 Beast Bowl Studio가 만듭니다. 주문 절차는 온라인 리셀러인 Paddle.com이 진행합니다. Paddle.com은 저희의 모든 주문에 대한 판매 대행사(Merchant of Record)입니다.</p>
+  </div>
+</footer>
+
+<script type="module" src="/pay/pay.js"></script>
+</body>
+</html>

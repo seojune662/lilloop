@@ -36,10 +36,7 @@ struct StorePage: View {
                         }
                         .labelsHidden().pickerStyle(.menu).fixedSize().help("미리보기 배경")
                         if !owned {
-                            Button(StoreLabel.price(actor) ?? "받기") { model.acquire(actor) }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(actor.price != nil)
-                                .help(actor.price == nil ? "내 캐릭터에 추가" : "구입은 아직 준비 중입니다.")
+                            AcquireButton(actor: actor)
                         } else if inUse {
                             Label("사용 중", systemImage: "checkmark").foregroundStyle(.secondary)
                                 .padding(.horizontal, 6)
@@ -48,6 +45,7 @@ struct StorePage: View {
                         }
                     }
                     .id("showcase")
+                    StoreSalesBar()
                     if let run = course.run() {
                         CoursePlayer(
                             course: course, run: run, actor: actor, owned: owned, live: $live,
@@ -76,7 +74,8 @@ struct StorePage: View {
                                     } label: {
                                         ActorTile(
                                             actor: choice, selected: actor == choice,
-                                            status: model.game.owns(choice) ? "보유" : StoreLabel.price(choice) ?? "받기",
+                                            status: StoreLabel.status(
+                                                choice, owned: model.game.owns(choice), in: model.storefront),
                                             inUse: model.actor == choice && model.game.owns(choice))
                                     }
                                     .buttonStyle(.plain)
@@ -99,6 +98,7 @@ struct StorePage: View {
         .onAppear {
             actor = model.actor
             category = actor.playsBall ? .sports : nil
+            model.openStore()
             #if DEBUG
             if CommandLine.arguments.contains("--live-check") && model.followRunner { live = false }
             #endif
@@ -114,6 +114,7 @@ struct StorePage: View {
         }
         let shelf = actor.shelf.rawValue
         if owned { return "\(shelf) · 보유 중" }
+        if let sale = StoreLabel.note(actor, in: model.storefront) { return "\(shelf) · \(sale)" }
         if let price = StoreLabel.price(actor) { return "\(shelf) · \(price)" }
         return actor.isStarter ? "\(shelf) · 무료로 시작할 수 있는 캐릭터" : "\(shelf) · 가격 미정"
     }

@@ -120,7 +120,8 @@ package extension Game {
         // Nobody has lived here yet. A size or a switch moved while the first
         // screen was up is a setting, not a life to carry on.
         let fresh = firstLaunch && isUnlived
-        let kept = fresh ? [] : owned
+        // What was bought is kept apart, in `licensed`.
+        let kept = fresh ? [] : free
         configure(completed(look), name: clean, pace: companion.clock.pace, at: now, firstLaunch: firstLaunch)
         if fresh {
             companion.clock = LifeClock(start: now, pace: .seasons, growing: false)

@@ -55,6 +55,7 @@ package struct LocalStore: Sendable {
         else { throw Failure.invalid }
         if let scene = game.scene { guard scene.isValid, !scene.isEmpty else { throw Failure.invalid } }
         if let have = game.collection { guard !have.isEmpty, Set(have).count == have.count else { throw Failure.invalid } }
+        if let bought = game.licensed { guard Set(bought).count == bought.count else { throw Failure.invalid } }
         if let photos = game.portraits {
             guard Set(photos.fileIDs).count == photos.fileIDs.count else { throw Failure.invalid }
         }

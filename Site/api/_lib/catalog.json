@@ -1,0 +1,13 @@
+{
+  "starters": ["tabby", "original"],
+  "paid": [
+    "tuxedo", "siamese", "corgi", "fox", "rabbit", "panda", "raccoon",
+    "football", "soccer", "silk", "jet", "astronaut", "robot", "knight", "ninja", "firefighter",
+    "penguin", "chick", "mallard", "owl", "parrot", "puffin"
+  ],
+  "offers": {
+    "single": { "count": 1 },
+    "five": { "count": 5 },
+    "all": { "count": null }
+  }
+}
