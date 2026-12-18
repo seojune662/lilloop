@@ -38,6 +38,7 @@ import LoopArt
     }
 
     static func run() async throws {
+        if CommandLine.arguments.contains("--line-play") { return try await divider() }
         if CommandLine.arguments.contains("--free-play") { return try await playground() }
         if CommandLine.arguments.contains("--pursuit") { return try await pursuit() }
         if CommandLine.arguments.contains("--parkour") { return try await windowParkour() }

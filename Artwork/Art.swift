@@ -65,6 +65,14 @@ package enum Art {
     }
     private static let sheets = Sheets()
 
+    static func castPortraits() -> CGImage? { sheets.image("CastPortraits") }
+    static func wildPortraits() -> CGImage? { sheets.image("WildPortraits") }
+    static func coats(house: Bool) -> CGImage? { sheets.image(house ? "HouseCoats" : "ForestCoats") }
+    static func coverts() -> CGImage? { sheets.image("Coverts") }
+    static func fieldFabrics() -> CGImage? { sheets.image("FieldFabrics") }
+    static func fieldPortraits() -> CGImage? { sheets.image("FieldPortraits") }
+    static func workshopPortraits() -> CGImage? { sheets.image("WorkshopPortraits") }
+
     private static func slice(_ picture: ArtFrame) -> (String, CGRect?) {
         func grid(_ name: String, _ index: Int, _ xs: [Int], _ ys: [Int]) -> (String, CGRect) {
             let col = index % (xs.count - 1), row = index / (xs.count - 1)

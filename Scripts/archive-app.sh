@@ -20,7 +20,7 @@ cmp "$binary" "$copy/Contents/MacOS/LilLoop"
 diff -qr Artwork/Media "$copy/Contents/Resources/LilLoop_LoopArt.bundle/Media"
 "$copy/Contents/MacOS/LilLoop" --verify-resources
 # These are never needed to draw a gesture or to classify an app.
-if nm -u "$binary" | grep -E '(_AXUIElementPerformAction|_AXUIElementSetAttributeValue|_CGEventPost|_CGEventCreateMouseEvent|_CGEventTapCreate|_CGWindowListCreateImage|_CGDisplayCreateImage)$'; then
+if nm -u "$binary" | grep -E '(_AXUIElementPerformAction|_CGEventPost|_CGEventCreateMouseEvent|_CGEventTapCreate|_CGWindowListCreateImage|_CGDisplayCreateImage)$'; then
     echo 'Unexpected input or capture API in release binary' >&2
     exit 1
 fi

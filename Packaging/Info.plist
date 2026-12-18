@@ -34,10 +34,10 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
-	<key>NSScreenCaptureUsageDescription</key>
-	<string>캐릭터가 화면의 글줄, 버튼, 카드 위에 올라설 수 있도록 위치를 찾습니다. 이 Mac에서만 화면을 분석하며 이미지와 글자 내용을 저장하지 않습니다.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>캐릭터가 화면의 글줄, 버튼, 카드 위에 올라서고, 장난 모드에서 스크롤 막대를 찾을 수 있도록 위치를 찾습니다. 이 Mac에서만 화면을 분석하며 이미지와 글자 내용을 저장하지 않습니다.</string>
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
 </dict>

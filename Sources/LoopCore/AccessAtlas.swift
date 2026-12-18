@@ -24,7 +24,7 @@ package extension Landmarks {
         return Landmarks(
             window: frame, buttons: buttons.map(move), boxes: boxes.map(move), blocked: blocked.map(move),
             source: source, number: number, covers: covers,
-            elements: elements.map { ScreenElement($0.kind, move($0.rect)) })
+            elements: elements.map { ScreenElement($0.kind, move($0.rect)) }, uprights: uprights.map(move))
     }
 }
 
@@ -172,7 +172,7 @@ package struct AccessAtlas: Sendable {
                         x: $0.window.minX, y: $0.window.maxY - pane.frame.height,
                         width: pane.frame.width, height: pane.frame.height),
                     buttons: $0.buttons, boxes: $0.boxes, blocked: $0.blocked,
-                    source: pane.source, number: pane.number, elements: $0.elements)
+                    source: pane.source, number: pane.number, elements: $0.elements, uprights: $0.uprights)
             }
             let misses = map == nil ? (old?.misses ?? 0) + 1 : 0
             var wait = now - touched < Self.active ? Self.active : Self.keep

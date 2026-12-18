@@ -106,7 +106,7 @@ import LoopArt
                     if let shade = sprite.shadow {
                         for patch in [shade.cast, shade.contact] {
                             ctx.setAlpha(patch.opacity)
-                            ctx.draw(FootShadow.falloff, in: patch.rect)
+                            ctx.draw(patch.image, in: patch.rect)
                         }
                     }
                     ctx.restoreGState()

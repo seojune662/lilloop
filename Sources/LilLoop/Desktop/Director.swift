@@ -24,6 +24,8 @@ final class Director {
     var parkour: ParkourMove?
     var course: DesktopCourse?
     var free: FreePlay?
+    /// The pointer's part in a pass aimed by hand. See ThrowAim.swift.
+    let throwAim = ThrowAim()
     var guided: MotionGuide?
     var playSeed: UInt64?
     private var frameDue = 0.0
@@ -82,7 +84,8 @@ final class Director {
     private var lastSide = false
     private var lastRoaming = Roaming.wander
     private var lastFullFloor = false
-    var height: CGFloat { model.prefs.size * model.person.clock.stature(model.now) }
+    /// Only the baby is scaled by its age. Anyone else is the size they were given.
+    var height: CGFloat { model.prefs.size * model.game.stature(at: model.now) }
     var top: Bool { model.space.view == .floor }
     var options: DesktopOptions { model.space }
     var activeMap: Landmarks? {
@@ -113,20 +116,28 @@ final class Director {
         if personal || options.character != .original || usesGuide { return 0 }
         return model.stage == .baby ? 1.19 * 0.123 : 1.03 * 0.03
     }
-    var roaming: Bool { !options.pin && model.prefs.roaming != .still && !reduced && model.game.timer?.running != true }
+    var roaming: Bool { model.prefs.roams && !reduced && model.game.timer?.running != true }
 
     init(model: Model) {
         self.model = model
         model.onReaction = { [weak self] in self?.react($0) }
         model.onRecall = { [weak self] in self?.recall() }
         model.onCourse = { [weak self] course, actor in self?.runCourse(course, as: actor) }
+        model.onTrick = { [weak self] action in self?.performTrick(action) }
         model.onFreePlay = { [weak self] in self?.startFreePlay($0) }
+        model.onRoam = { [weak self] in self?.enterPlay() }
         model.onStagePreview = { [weak self] in self?.preview(as: $0) }
         model.attachment = { [weak self] in self?.landing }
         model.onPin = { [weak self] in self?.togglePin() }
         model.moveFromHome = { [weak self] point, finished in
             self?.dragFromHome(to: point, finished: finished)
         }
+        panel.canAim = { [weak self] in
+            guard let self, self.canExplore, self.model.roams, self.grip == nil else { return false }
+            return self.free?.body.canAim == true
+        }
+        panel.throwPath = { [weak self] in self?.free?.body.previewToss(to: $0) ?? [] }
+        panel.onToss = { [weak self] in self?.performTrick(.toss, at: $0) }
         panel.onGrab = { [weak self] in self?.press($0) }
         panel.onCarry = { [weak self] in self?.carry($0) }
         panel.onRelease = { [weak self] in self?.release($0, clicks: $1) }
@@ -136,6 +147,7 @@ final class Director {
             self?.glance=side
             self?.free?.body.acknowledge(side)
         }
+        panel.onHover = { [weak self] in self?.hover($0) }
         panel.life.drive = { [weak self] in self?.refresh(at:$0) ?? false }
         enliven()
     }
@@ -164,6 +176,7 @@ final class Director {
         course = nil
         stopStudy()
         panel.look = model.look
+        panel.wardrobe = model.prefs
         let changedActor = panel.actor != options.character
         panel.actor = options.character
         panel.photo = top ? nil : model.photos.desktop(model.stage)
@@ -188,7 +201,8 @@ final class Director {
         if changedActor || reset {
             guided=nil
             ActionPhotos.shared.prepare(options.character)
-            if canExplore { Kinetic.shared.prepare(options.character,stage:model.stage,look:model.look) }
+            if canExplore { PlayToyArt.prepare(options.character.toy) }
+            if canExplore { Kinetic.shared.prepare(options.character, stage: model.stage, look: model.look, kit: model.prefs.uniform(for: options.character)) }
         }
         let cameraChanged = field?.view != options.view
         let switchView = cameraChanged || options.usesWholeFloor != lastFullFloor
@@ -285,7 +299,12 @@ final class Director {
         previewStart = nil
         reactBegan = CACurrentMediaTime()
         if reaction.visitor == nil && !reaction.mature {
-            free?.body.acknowledge(glance,touch:true)
+            switch reaction.action {
+            case .play, .pep, .goal:
+                if free?.body.jump() != true { free?.body.acknowledge(glance, touch: true) }
+            case .tease: free?.body.shove(glance)
+            case .cuddle, .hello: free?.body.acknowledge(glance, touch: true)
+            }
         } else if free?.body.support != nil { resetPlay() }
         if top { direction = facing }
         strideOnEdge = nil

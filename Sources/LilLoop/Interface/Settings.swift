@@ -72,6 +72,7 @@ private struct GeneralPane: View {
                         Button("로그인 항목 열기…") { Background.openLoginItems() }.controlSize(.small)
                     }
                 }
+                if Feature.journal || model.grows {
                 Toggle(
                     "알림",
                     isOn: Binding(
@@ -86,7 +87,8 @@ private struct GeneralPane: View {
                         })
                 )
                 .disabled(!Background.packaged)
-                Text("집중 타이머가 끝나거나 새 성장 단계에 도달하면 알립니다.").caption()
+                Text(Feature.journal ? "집중 타이머가 끝나거나 새 성장 단계에 도달하면 알립니다." : "새 성장 단계에 도달하면 알립니다.").caption()
+                }
             } header: {
                 Text("백그라운드")
             } footer: {
@@ -97,10 +99,12 @@ private struct GeneralPane: View {
                 LabeledContent("저장 위치") {
                     Button("Finder에서 보기") { NSWorkspace.shared.open(LocalStore.live.directory) }
                 }
-                LabeledContent("활동 기록") {
-                    Button("활동 열기") {
-                        model.showWindow?()
-                        model.page = .activity
+                if Feature.journal {
+                    LabeledContent("활동 기록") {
+                        Button("활동 열기") {
+                            model.showWindow?()
+                            model.page = .activity
+                        }
                     }
                 }
             }
@@ -122,18 +126,18 @@ private struct DesktopPane: View {
             Section {
                 Toggle("다른 앱 위에 표시", isOn: pref(\Preferences.showCompanion))
                 LabeledContent("캐릭터") {
-                    Picker("캐릭터", selection: Binding(get: { model.space.character }, set: { model.space(\.character, $0) })) {
-                        ForEach(DesktopActor.allCases) { actor in Text(actor.title).tag(actor) }
+                    Picker("캐릭터", selection: Binding(get: { model.actor }, set: { model.use($0) })) {
+                        ForEach(model.owned) { actor in Text(model.title(of: actor)).tag(actor) }
                     }
                     .labelsHidden().fixedSize()
-                    Button("놀이터 열기") {
+                    Button("스토어 열기") {
                         model.showWindow?()
-                        model.page = .playground
+                        model.page = .store
                     }
                 }
-                Picker("시점", selection: Binding(get: { model.space.view }, set: { model.space(\.view, $0) })) {
-                    ForEach(SurfaceView.allCases, id: \.self) { view in
-                        Text("\(view.title) — \(view.subtitle)").tag(view)
+                Picker("보는 방향", selection: Binding(get: { model.space.view }, set: { model.space(\.view, $0) })) {
+                    ForEach(SurfaceView.allCases.reversed(), id: \.self) { view in
+                        Text(view.subtitle).tag(view)
                     }
                 }
                 Picker("디스플레이", selection: pref(\Preferences.displayID)) {
@@ -158,13 +162,13 @@ private struct DesktopPane: View {
                     ForEach(Roaming.allCases, id: \.self) { r in Text(r.title).tag(r) }
                 }
                 if model.prefs.roaming == .wander {
-                    Toggle("커서 따라가기", isOn: space(\.followsCursor))
+                    Toggle("커서 따라오기", isOn: space(\.followsCursor))
                         .disabled(!model.space.usesPlatforms)
                         .help("커서가 멈추면 근처에서 놉니다. 끄면 화면 전체에서 다음 발판을 스스로 고릅니다.")
                 }
                 if model.space.view == .floor {
                     Toggle(
-                        "바닥 전체를 이동",
+                        "화면 전체를 걸어 다니기",
                         isOn: Binding(
                             get: { model.space.usesWholeFloor },
                             set: { model.space(\.floorEdgeOnly, !$0) })
@@ -176,27 +180,53 @@ private struct DesktopPane: View {
                     Text("오른쪽 아래").tag(false)
                 }
                 Toggle(
-                    "현재 자리에 고정",
+                    "자리에 고정",
                     isOn: Binding(
                         get: { model.space.pin },
                         set: { on in if model.space.pin != on { model.onPin?() } }))
                 Toggle("동작 줄이기", isOn: pref(\Preferences.reduceMotion))
+                Toggle("거친 장난 허용", isOn: pref(\Preferences.cheeky))
+                    .help("켜면 다 자란 캐릭터가 가끔 가운뎃손가락 같은 거친 동작을 합니다.")
+                Toggle("장난 모드", isOn: space(\.meddles))
+                    .help("켜면 캐릭터가 옆에 있는 스크롤 막대를 잡아당겨 실제로 스크롤합니다. 누르기, 선택, 입력은 하지 않습니다.")
+                if model.space.meddles {
+                    if !model.trusted {
+                        LabeledContent("손쉬운 사용 권한") {
+                            HStack {
+                                StatusTag("필요", tint: .orange)
+                                Button("시스템 설정 열기…") { model.requestTrust?() }.controlSize(.small)
+                            }
+                        }
+                    }
+                    Text("스크롤 위치만 바꿉니다. 직접 스크롤하거나 마우스를 누르면 바로 놓고, ‘개인정보 보호’에서 끈 앱은 건드리지 않습니다.")
+                        .caption().fixedSize(horizontal: false, vertical: true)
+                    if let note = model.mischiefSightNote {
+                        Text(note).caption().fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
             Section {
                 Toggle("드래그해서 옮기기", isOn: space(\.draggable))
                 Toggle("들고 놓을 때 소리", isOn: space(\.sounds)).disabled(!model.space.draggable)
-                Toggle("윈도우와 상자를 발판으로 쓰기", isOn: space(\.snap))
+                Toggle("창 위에 올라가기", isOn: space(\.snap))
                     .disabled(model.space.usesWholeFloor || !model.space.draggable)
                 if let action = model.onBoxes {
-                    Button(model.boxAction, action: action)
+                    if model.linkedWindow {
+                        Button("창 연결 해제", action: action)
+                    } else {
+                        Toggle(
+                            "창 안의 글자와 버튼도 밟기",
+                            isOn: Binding(get: { model.hasBoxes }, set: { on in if on != model.hasBoxes { action() } })
+                        )
                         .disabled(
                             !model.hasBoxes
                                 && (!model.prefs.showCompanion || model.privacy.paused
                                     || model.windowStudyStatus != nil)
                         )
+                    }
                     if let status = model.detectionStatus {
                         if !model.privacy.paused, model.prefs.showCompanion, let show = model.onBoxDetails {
-                            Button(model.boxDetails, action: show)
+                            Button(model.needsRecording ? "화면 기록 설정 열기…" : "밟을 수 있는 곳 보기", action: show)
                         }
                         Text(status).caption().fixedSize(horizontal: false, vertical: true)
                     }
@@ -213,7 +243,7 @@ private struct DesktopPane: View {
             }
             Section {
                 HStack {
-                    Button("화면으로 부르기") { model.onRecall?() }
+                    Button("처음 자리로 부르기") { model.onRecall?() }
                     Button("손 뻗기 미리보기") { model.onPreview?() }
                         .disabled(!model.prefs.showCompanion)
                         .help("다른 앱을 읽지 않고 LIL LOOP 윈도우 안에서만 움직입니다.")
@@ -261,14 +291,6 @@ private struct GrowthPane: View {
                 Text("현재 나이는 유지되고 바꾼 순간부터 새 속도가 적용됩니다. 앱을 꺼 둔 동안에도 시간은 흐릅니다.")
                     .caption().frame(maxWidth: .infinity, alignment: .leading)
             }
-            Section {
-                Toggle(
-                    "거친 장난 허용",
-                    isOn: Binding(get: { model.prefs.cheeky }, set: { model.set(\Preferences.cheeky, $0) }))
-            } footer: {
-                Text("19세 이상이고 친밀도가 70 이상일 때, 먼저 장난을 걸면 욕설과 가운데손가락으로 답할 수 있습니다.")
-                    .caption().frame(maxWidth: .infinity, alignment: .leading)
-            }
         }
     }
 }
@@ -297,8 +319,8 @@ private struct NameEditor: View {
         SheetFrame(title: "이름", width: 360) {
             Form {
                 field("이름", $name)
-                if model.person.has(.birth) { field("딸", $child) }
-                if model.person.has(.grandchild) { field("손주", $grandchild) }
+                if Feature.journal, model.person.has(.birth) { field("딸", $child) }
+                if Feature.journal, model.person.has(.grandchild) { field("손주", $grandchild) }
             }
             Text("열 글자까지 입력할 수 있습니다.").caption()
         } actions: {

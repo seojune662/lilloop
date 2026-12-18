@@ -32,8 +32,7 @@ package struct CensusReading: Sendable, Equatable {
     /// Faces of controls an app listed. Nobody settles in front of one.
     package private(set) var buttons: [CGRect] = []
     package private(set) var blocked: [CGRect] = []
-    /// Drawn vertical lines. Nothing stands on one; they are kept so that
-    /// every side that was found can be shown.
+    /// Drawn dividers, passed separately from horizontal supports.
     package private(set) var uprights: [CGRect] = []
     package private(set) var tally = Tally()
 
@@ -51,7 +50,7 @@ package struct CensusReading: Sendable, Equatable {
                 x: bounds.minX + r.minX - origin.x, y: bounds.maxY - (r.maxY - origin.y), width: r.width,
                 height: r.height)
             let inside = flipped.intersection(bounds)
-            return inside.isNull || inside.width < 1 || inside.height < 0.4 ? nil : inside
+            return inside.isNull || inside.width < 0.4 || inside.height < 0.4 ? nil : inside
         }
         func add(_ kind: VisibleObject.Kind, _ rect: CGRect) {
             let element = ScreenElement(kind, rect)
@@ -242,6 +241,7 @@ extension CensusReading {
         var ink = self
         ink.elements.removeAll { isTexture($0.rect) }
         ink.boxes.removeAll(where: isTexture)
+        ink.uprights.removeAll(where: isTexture)
         return ink.landmarks(joining: base)
     }
 }

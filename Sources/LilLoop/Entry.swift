@@ -8,6 +8,9 @@ struct Entry {
     @MainActor static func main() {
         #if DEBUG
         if AccessCheck.handles(CommandLine.arguments) { return }
+        if PrankCheck.handles(CommandLine.arguments) { return }
+        if ThrowCheck.handles(CommandLine.arguments) { return }
+        if ThrowSheet.handles(CommandLine.arguments) { return }
         if let test = CommandLine.arguments.dropFirst().first,
             ["--test-gravity", "--test-screen-contact"].contains(test)
         {
@@ -25,6 +28,7 @@ struct Entry {
         }
         #endif
         if CensusProbe.handles(CommandLine.arguments) { return }
+        if CastCheck.handles(CommandLine.arguments) { return }
         if CommandLine.arguments.dropFirst().first == "--inspect-surface" {
             do { try SceneProbe.run(Array(CommandLine.arguments.dropFirst(2))) } catch {
                 FileHandle.standardError.write(Data("이미지 또는 화면 좌표를 확인할 수 없습니다.\n".utf8))
@@ -89,7 +93,7 @@ struct Entry {
                 }
             }
             print("Verified",rigs,"Metal rigs from the installed bundle")
-            print("Verified", DesktopActor.allCases.count - 1, "photographic characters and", Course.allCases.count, "courses")
+            print("Verified", DesktopActor.allCases.count, "characters and", Course.allCases.count, "courses")
             print("Verified", frames.count, "frame references per look,", Look.allCases.count, "looks")
             return
         }
@@ -105,7 +109,7 @@ struct Entry {
 /// The application lives in the menu bar. The window is for the first setup
 /// and for browsing; closing it leaves the companion and the menu running.
 @MainActor
-final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
+final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate, NSMenuDelegate {
     private(set) var model: Model!
     private(set) var director: Director!
     private(set) var monitor: ActivityObserver!
@@ -113,11 +117,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private(set) var preferences: NSWindow?
     private var tabs: NSTabViewController?
     private var item: NSStatusItem?
-    private var talkCommand: NSMenuItem?
-    private var studyCommand: NSMenuItem?
-    private var boxesCommand: NSMenuItem?
-    private var detailsCommand: NSMenuItem?
-    private var detectionLabel: NSMenuItem?
+    private var characterMenu: NSMenu?
     let popover = NSPopover()
     private var before: NSRunningApplication?
     private var pulse: Timer?
@@ -148,8 +148,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             let existing = store.map { FileManager.default.fileExists(atPath: $0.file.path) } ?? false
             let game = try store?.load(now: now) ?? Game(now: now)
             let mode: SetupMode? =
-                game.companion.identity?.features != nil
-                ? nil : (existing && game.hasPlayHistory ? .previousVersion : .firstMeeting)
+                game.isSetUp ? nil : (existing && game.hasPlayHistory ? .previousVersion : .firstMeeting)
             model = Model(game: game, now: now, store: store, setup: mode)
         } catch {
             NSApp.setActivationPolicy(.regular)
@@ -323,7 +322,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if preferences == nil {
             let controller = NSTabViewController()
             controller.tabStyle = .toolbar
-            for pane in SettingsPane.allCases {
+            for pane in SettingsPane.shown {
                 let host = NSHostingController(
                     rootView: SettingsPaneView(pane: pane).environment(model).environment(\.locale, korean)
                         .environment(\.loopLook, model.look))
@@ -344,7 +343,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             preferences = window
             tabs = controller
         }
-        tabs?.selectedTabViewItemIndex = pane.rawValue
+        tabs?.selectedTabViewItemIndex = SettingsPane.shown.firstIndex(of: pane) ?? 0
         if let preferences { present(preferences) }
     }
 
@@ -451,13 +450,6 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     /// A running focus timer is readable without opening anything.
     private func refreshStatus() {
-        talkCommand?.title = model.stage == .baby ? "부르기" : "말 걸기…"
-        boxesCommand?.title = model.boxAction
-        detailsCommand?.title = model.boxDetails
-        detailsCommand?.isHidden = !model.hasBoxes || model.privacy.paused || !model.prefs.showCompanion
-        detectionLabel?.title = model.detectionStatus ?? ""
-        detectionLabel?.isHidden = model.detectionStatus == nil
-        studyCommand?.title = model.windowStudyStatus == nil ? "창에서 자리 찾기…" : "창 분석 중지"
         guard let button = item?.button else { return }
         button.toolTip = model.windowStudyStatus ?? model.detectionStatus ?? model.lastWindowStudy ?? "LIL LOOP"
         if model.windowStudyStatus != nil {
@@ -492,18 +484,21 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         appMenu.addItem(withTitle: "LIL LOOP 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = NSMenu(title: "파일")
-        file.addItem(
-            command("새 목표…", key: "n") { [weak self] in
-                guard let self, self.model.setup == nil, self.model.sheet == nil else { return }
-                self.model.addGoal()
-            })
-        file.addItem(
-            command("활동 직접 기록…", key: "N") { [weak self] in
-                guard let self, self.model.setup == nil, self.model.sheet == nil else { return }
-                self.showHome(page: .activity)
-                self.model.sheet = .entry(Activity(day: self.model.today, label: "", seconds: 900, category: .focus))
-            })
-        file.addItem(.separator())
+        if Feature.journal {
+            file.addItem(
+                command("새 목표…", key: "n") { [weak self] in
+                    guard let self, self.model.setup == nil, self.model.sheet == nil else { return }
+                    self.model.addGoal()
+                })
+            file.addItem(
+                command("활동 직접 기록…", key: "N") { [weak self] in
+                    guard let self, self.model.setup == nil, self.model.sheet == nil else { return }
+                    self.showHome(page: .activity)
+                    self.model.sheet = .entry(
+                        Activity(day: self.model.today, label: "", seconds: 900, category: .focus))
+                })
+            file.addItem(.separator())
+        }
         file.addItem(withTitle: "닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
         let edit = NSMenu(title: "편집")
@@ -516,7 +511,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         edit.addItem(withTitle: "모두 선택", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
         let view = NSMenu(title: "보기")
-        for (i, page) in Page.allCases.enumerated() {
+        for (i, page) in Page.shown.enumerated() {
             view.addItem(command(page.rawValue, key: String(i + 1)) { [weak self] in self?.showHome(page: page) })
         }
         view.addItem(.separator())
@@ -524,58 +519,11 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             withTitle: "사이드바 보기/가리기", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
         sidebar.keyEquivalentModifierMask = [.command, .control]
 
+        // Filled each time it opens: the commands depend on the character.
         let friend = NSMenu(title: "캐릭터")
-        friend.addItem(command("쓰다듬기") { [weak self] in self?.interact(.cuddle) })
-        friend.addItem(command("놀기") { [weak self] in self?.interact(.play) })
-        friend.addItem(command("장난치기") { [weak self] in self?.interact(.tease) })
-        let talk = command(model.stage == .baby ? "부르기" : "말 걸기…", key: "t") { [weak self] in
-            guard let self, self.model.setup == nil, self.model.sheet == nil else { return }
-            if self.model.stage == .baby { self.interact(.hello); return }
-            self.showHome()
-            self.model.sheet = .talk
-        }
-        talkCommand = talk
-        friend.addItem(talk)
-        if model.onBoxes != nil {
-            let boxes = command(model.boxAction) { [weak self] in self?.model.onBoxes?() }
-            boxesCommand = boxes
-            friend.addItem(boxes)
-            let details = command(model.boxDetails) { [weak self] in self?.model.onBoxDetails?() }
-            detailsCommand = details
-            details.isHidden = !model.hasBoxes
-            friend.addItem(details)
-            let status = NSMenuItem(title: model.detectionStatus ?? "", action: nil, keyEquivalent: "")
-            status.isEnabled = false
-            status.isHidden = model.detectionStatus == nil
-            detectionLabel = status
-            friend.addItem(status)
-        }
-        if model.onStudy != nil {
-            let study = command("창에서 자리 찾기…") { [weak self] in self?.model.onStudy?() }
-            studyCommand = study
-            friend.addItem(study)
-        }
-        friend.addItem(.separator())
-        friend.addItem(
-            command("바닥/벽면 시점 전환", key: "5") { [weak self] in
-                guard let self, self.model.setup == nil else { return }
-                self.model.space(\.view, self.model.space.view == .wall ? .floor : .wall)
-            })
-        friend.addItem(
-            command("현재 자리에 고정/해제") { [weak self] in
-                guard let self, self.model.setup == nil else { return }
-                self.model.onPin?()
-            })
-        friend.addItem(
-            command("데스크톱에 표시/가리기") { [weak self] in
-                guard let self, self.model.setup == nil else { return }
-                self.model.set(\Preferences.showCompanion, !self.model.prefs.showCompanion)
-            })
-        friend.addItem(
-            command("화면으로 부르기") { [weak self] in
-                guard let self, self.model.setup == nil else { return }
-                self.director.recall()
-            })
+        friend.delegate = self
+        characterMenu = friend
+        director.populate(friend, full: true)
 
         let window = NSMenu(title: "윈도우")
         window.addItem(withTitle: "최소화", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -592,9 +540,10 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         NSApp.windowsMenu = window
     }
 
-    private func interact(_ action: Conversation) {
-        guard model.setup == nil else { return }
-        model.react(action)
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === characterMenu else { return }
+        menu.removeAllItems()
+        director.populate(menu, full: true)
     }
 
     private func command(_ title: String, key: String = "", action: @escaping () -> Void) -> NSMenuItem {

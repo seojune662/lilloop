@@ -21,6 +21,8 @@ extension CensusReadingTests {
     @Test func thePhotographSupportsFeetButItsTextureDoesNot() {
         let photo = CGRect(x: 20, y: 65, width: 262, height: 182)
         let branch = CGRect(x: 89, y: 87, width: 14, height: 12)
+        let trunk = CGRect(x: 57, y: 78, width: 1, height: 147)
+        let border = CGRect(x: 322, y: 78, width: 1, height: 147)
         let detail = CGRect(x: 57, y: 111, width: 67, height: 23)
         let mark = CGRect(x: 338, y: 111, width: 18, height: 18)
         let label = CGRect(x: 105, y: 185, width: 105, height: 18)
@@ -29,6 +31,8 @@ extension CensusReadingTests {
         census.items = [
             Item(.box, frame: photo, flags: .visual),
             Item(.mark, frame: branch, flags: .visual),
+            Item(.rule, frame: trunk, flags: .visual),
+            Item(.rule, frame: border, flags: .visual),
             Item(.box, frame: detail, flags: .visual),
             Item(.mark, frame: mark, flags: .visual),
         ]
@@ -44,6 +48,7 @@ extension CensusReadingTests {
         let result = reading.landmarks(joining: layout, source: 11, number: 27)
         #expect(result.source == 11 && result.number == 27)
         #expect(result.boxes == [screen(photo)])
+        #expect(result.uprights == [screen(border)])
         #expect(result.elements.count == 3)
         #expect(result.elements.contains(ScreenElement(.icon, screen(mark))))
         #expect(result.elements.contains(ScreenElement(.button, screen(control))))

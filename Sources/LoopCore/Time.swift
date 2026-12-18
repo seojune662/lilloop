@@ -138,14 +138,33 @@ package struct LifeClock: Codable, Equatable, Sendable {
     package private(set) var anchor: Date
     package private(set) var base: Double
     package private(set) var pace: Pace
-    package init(start: Date, pace: Pace = .seasons, age: Double = Self.firstAge) {
+    /// Growing up is something the player switches on. While it is off the
+    /// age stays where it was. Absent in saves from when everyone grew.
+    private var stopped: Bool?
+    package var isGrowing: Bool { stopped != true }
+    package init(start: Date, pace: Pace = .seasons, age: Double = Self.firstAge, growing: Bool = true) {
         anchor = start
         base = age
         self.pace = pace
+        stopped = growing ? nil : true
     }
 
     package func age(_ now: Date) -> Double {
-        pace.age(from: base, elapsed: now.timeIntervalSince(anchor))
+        guard isGrowing else { return base }
+        return pace.age(from: base, elapsed: now.timeIntervalSince(anchor))
+    }
+    /// Time spent switched off is not lived through later: turning growth
+    /// back on continues from the age it stopped at.
+    package mutating func setGrowing(_ on: Bool, at now: Date) {
+        guard on != isGrowing else { return }
+        if on {
+            anchor = now
+            stopped = nil
+        } else {
+            base = age(now)
+            anchor = max(anchor, now)
+            stopped = true
+        }
     }
     package func stage(_ now: Date) -> Stage { Stage.at(age(now)) }
     package func label(_ now: Date) -> String {
@@ -160,5 +179,10 @@ package struct LifeClock: Codable, Equatable, Sendable {
         base = age(now)
         anchor = max(anchor, now)
         self.pace = pace
+    }
+    /// Back to the first day, keeping the pace and whether it grows.
+    package mutating func restart(at now: Date) {
+        base = Self.firstAge
+        anchor = now
     }
 }

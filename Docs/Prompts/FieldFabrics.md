@@ -1,0 +1,9 @@
+# 현장 의상 원단
+
+내장 ImageGen으로 만든 [FieldFabrics.png](../../Artwork/Media/FieldFabrics.png)에서 우주복 외피와 검은 능직, 방화복과 가죽을 나눠 관절에 맞게 씌웁니다.
+
+## 생성 프롬프트
+
+```text
+Create a square photographic 2 by 2 digital material texture atlas for rendering real work apparel on curved geometry. The entire image is filled edge to edge with four equal square rectangular texture panels, with a hard boundary exactly at the horizontal and vertical midpoint, absolutely no borders, seams of the atlas or gaps. Orthographic macro photography, neutral high detail, soft diffuse illumination, almost shadowless overhead copy-stand lighting, color calibrated albedo. Each cell is an unrolled piece of fabric of physical extent about 30 by 30 cm photographed directly from above, not a garment or a cylinder. Top left: ivory off-white multilayer thermal micrometeoroid suit outer fabric, dense woven silica thread, realistic slight natural grey wear, some asymmetric shallow wrinkling and compression folds running mostly horizontally especially at the lower half, one narrow ivory stitched seam running vertically near one side. Top right: deep charcoal indigo-black heavyweight dark washed Japanese twill, soft broken irregular diagonal horizontal folds under light tension such as cloth wrapped on a forearm, detail visible between dark folds and fine abrasion along folds. Bottom left: sand tan ochre rugged fire-resistant turnout twill with sparse soot speckles and three subtle convincingly real folds spread throughout the swatch, no reflective stripes. Bottom right: near-black smoked graphite-grey natural leather, a softly creased and weather-worn piece with fine pebbled grain and rubbing visible, natural variation and no seams. No person, body parts, clothing outline, labels, hardware, buttons, accessories, writing, logos, borders, perspective, diagram, painted strokes or vignette. These are real photographed cloth textures to wrap over articulated 3D actors.
+```

@@ -38,10 +38,19 @@ enum ElementInk {
             c.setLineWidth(kind == .text ? 1.45 : 1.9)
             c.strokeLineSegments(between: points)
         }
-        for map in maps where !map.elements.isEmpty || !map.boxes.isEmpty {
+        for map in maps where map.count > 0 {
             guard let view = WindowExposure(frame: map.window, display: viewport, covers: map.covers) else { continue }
             c.saveGState()
             c.clip(to: view.regions.map { $0.offsetBy(dx: map.window.minX, dy: map.window.minY) })
+            for line in map.visibleUprights(in: viewport) {
+                let points = [CGPoint(x: line.midX, y: line.minY), CGPoint(x: line.midX, y: line.maxY)]
+                c.setStrokeColor(CGColor(gray: 1, alpha: 0.9))
+                c.setLineWidth(4)
+                c.strokeLineSegments(between: points)
+                c.setStrokeColor(CGColor(srgbRed: 0.96, green: 0.36, blue: 0.12, alpha: 1))
+                c.setLineWidth(2)
+                c.strokeLineSegments(between: points)
+            }
             for box in map.boxes { edge(box, nil) }
             for element in map.elements { edge(element.rect, element.kind) }
             c.restoreGState()

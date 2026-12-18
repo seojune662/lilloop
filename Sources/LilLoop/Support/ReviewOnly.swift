@@ -27,6 +27,22 @@ extension NSWindow {
         cg.setFillColor(CGColor(gray: light ? 1 : 0.14, alpha: 1))
         cg.fill(rect)
         cg.draw(source, in: rect)
+        // cacheDisplay may omit an occluded scroll document after a
+        // resize. Its own backing layers still contain the Store preview.
+        if let stage = content.firstChild(PracticeStage.self),
+            let page = stage.enclosingScrollView?.documentView, let layer = page.layer {
+            let area = page.convert(page.bounds, to: nil)
+            let left = stage.convert(stage.bounds, to: nil).minX - 16
+            cg.saveGState()
+            cg.clip(to: area.intersection(CGRect(x: left, y: 0, width: rect.width - left, height: rect.height)))
+            cg.setFillColor(CGColor(gray: light ? 1 : 0.14, alpha: 1))
+            cg.fill(rect)
+            cg.translateBy(x: area.minX, y: page.isFlipped ? area.maxY : area.minY)
+            if page.isFlipped { cg.scaleBy(x: 1, y: -1) }
+            page.displayIfNeeded()
+            layer.render(in: cg)
+            cg.restoreGState()
+        }
         if #available(macOS 26, *), let bar = content.firstChild(NSGlassEffectView.self),
             let inside = bar.contentView, let layer = inside.layer,
             let list = inside.firstChild(NSOutlineView.self), bar.frame.width < rect.width * 0.45

@@ -5,7 +5,7 @@ import LoopCore
 extension CensusReading {
     /// The most of each that one window hands to the play field. A page of
     /// small print would otherwise turn into a thousand footholds.
-    package static let most = (elements: 420, boxes: 140)
+    package static let most = (elements: 420, boxes: 140, uprights: 96)
 
     /// The geometry the play field stands on.
     ///
@@ -179,11 +179,15 @@ extension CensusReading {
             item.kind == .icon
                 && faces.contains { $0.insetBy(dx: -3, dy: -2).contains(item.rect) && $0.width > item.rect.width + 4 }
         }
+        var dividers = (base?.uprights ?? []) + uprights
+        if dividers.count > Self.most.uprights {
+            dividers = Array(dividers.sorted { $0.height > $1.height }.prefix(Self.most.uprights))
+        }
         return Landmarks(
             window: base?.window ?? bounds, buttons: (base?.buttons ?? []) + buttons,
             boxes: Array(boxes.prefix(Self.most.boxes)), blocked: (base?.blocked ?? []) + blocked,
             source: base?.source ?? source, number: base?.number ?? number, covers: base?.covers ?? [],
-            elements: Array(elements.prefix(Self.most.elements)))
+            elements: Array(elements.prefix(Self.most.elements)), uprights: dividers)
     }
 
     private static func area(_ r: CGRect) -> CGFloat { r.isNull ? 0 : r.width * r.height }

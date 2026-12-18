@@ -8,17 +8,29 @@ import LoopCore
 @MainActor
 final class CompanionPanel: NSPanel {
     var look: Look = .classic
+    var wardrobe = Preferences()
     var actor: DesktopActor = .original { didSet {if oldValue != actor {poseInFlight=nil}} }
     private(set) var poseInFlight: LiveMotion?
     private var miniature: RenderedFigure?
+    private var visibleModel: Kinetic.Prepared?
     var photo: CGImage?
     var permitsDrag = true { didSet { if oldValue != permitsDrag { refreshInput() } } }
+    var canAim: (() -> Bool)?
+    var throwPath: ((CGPoint) -> [CGPoint])?
+    var onToss: ((CGPoint?) -> Void)?
+    var isAiming: Bool { canvas.aimFrom != nil }
     var onGrab: ((CGPoint) -> Void)?
     var onCarry: ((CGPoint) -> Void)?
     var onRelease: ((CGPoint, Int) -> Void)?
     var onMenu: ((NSEvent, NSView) -> Void)?
     var onMagnify: ((CGFloat, NSEvent.Phase) -> Void)?
     var onNear: ((Int) -> Void)?
+    /// Whether the pointer is on the character with no button down, said
+    /// again at every look. See ThrowAim.swift.
+    var onHover: ((Bool) -> Void)?
+    /// An aim is up: the pointer keeps hold of the character anywhere on
+    /// its picture, while the pose under it changes.
+    var holdsPointer = false
     var tracking: Bool { canvas.down }
     private var pointerTimer: Timer?
     private var lastGlance = 0
@@ -37,14 +49,19 @@ final class CompanionPanel: NSPanel {
         miniature = nil
         scenery.contents = nil
         sprite.contents = nil
+        toy.layer.isHidden = true
         life.clear()
         previousPersonal = nil; personalMask = nil; current = nil
+        canvas.cancelAim()
         canvas.down = false
         stopListening()
     }
     private let canvas = HandleView()
     private let scenery = CALayer()
     private let sprite = CALayer()
+    private let toy = PlayObjectLayer()
+    private let trajectory = ThrowGuide()
+    private let trace = AimTrace()
     private let contact = CAGradientLayer()
     private let cast = CALayer()
     private let occlusion = CALayer()
@@ -80,7 +97,7 @@ final class CompanionPanel: NSPanel {
         canvas.surface = self
         canvas.layer?.backgroundColor = NSColor.clear.cgColor
         contentView = canvas
-        for layer in [scenery, cast, occlusion, guide, lip, contact, companionContact, companion, sprite, ripple] {
+        for layer in [scenery, cast, occlusion, guide, lip, contact, companionContact, companion, sprite, toy.layer, trajectory.layer, trace.layer, ripple] {
             canvas.layer?.addSublayer(layer)
         }
         for layer in [cast, occlusion] {
@@ -158,6 +175,9 @@ final class CompanionPanel: NSPanel {
         var blendPose = false
         var course: DesktopCourse?
         var live: LiveMotion?
+        var ball: LooseBall?
+        /// The dotted line of a pass being aimed. See ThrowAim.swift.
+        var aim: AimedThrow.Trajectory?
         var liveOffset = CGPoint.zero
         /// The footing is a mark on an upright page, as on the desktop, and
         /// not ground with depth.
@@ -181,7 +201,10 @@ final class CompanionPanel: NSPanel {
         refreshInput()
     }
     private func stopListening() {
+        canvas.cancelAim()
+        trajectory.layer.isHidden = true
         shown = false
+        visibleModel = nil
         life.pause()
         pointerTimer?.invalidate()
         pointerTimer = nil
@@ -202,8 +225,9 @@ final class CompanionPanel: NSPanel {
         if tracking { if ignoresMouseEvents { ignoresMouseEvents = false }; return }
         let p = mouseLocationOutsideOfEventStream
         // Never redirect a drag that was started in the underlying application.
-        let over = hitCharacter(p) && (NSEvent.pressedMouseButtons == 0 || !ignoresMouseEvents)
+        let over = holds(p) && (NSEvent.pressedMouseButtons == 0 || !ignoresMouseEvents)
         if ignoresMouseEvents == over { ignoresMouseEvents = !over }
+        onHover?(over && NSEvent.pressedMouseButtons == 0)
         let near = characterBounds.insetBy(dx: -25, dy: -24).contains(p)
         let glance = !near ? 0 : (p.x < characterBounds.midX ? -2 : 2)
         if glance != lastGlance {
@@ -211,6 +235,13 @@ final class CompanionPanel: NSPanel {
             onNear?(glance)
         }
     }
+
+    /// Whether a pointer here, in the panel's own points, is on the character.
+    func holds(_ p: CGPoint) -> Bool {
+        hitCharacter(p) || (holdsPointer && characterBounds.insetBy(dx: -4, dy: -4).contains(p))
+    }
+    /// The dotted line of an aimed pass is up.
+    var showsAim: Bool { trace.showing }
 
     func hitCharacter(_ p: CGPoint) -> Bool {
         guard let host = canvas.layer, sprite.bounds.width > 0, sprite.bounds.height > 0,
@@ -237,12 +268,17 @@ final class CompanionPanel: NSPanel {
         let top = pose.view == .floor && pose.motion != .lift
         // A family guest and the photographic timeline keep their own identity.
         let role = courseActor ?? (isPreview ? .original : actor)
+        let body = live.flatMap { _ in
+            Kinetic.shared.load(
+                role, stage: pose.stage, look: look, kit: wardrobe.uniform(for: role),
+                reusing: layer === sprite ? visibleModel : nil)
+        }
+        if layer === sprite { visibleModel = body }
         let dynamic = live.flatMap { m in
-            Kinetic.shared.draw(m, actor: role, stage: pose.stage, look: look, view: pose.view,
-                pixels: min(568,max(160,Int(ceil(height * scale)))))
+            body?.draw(m, view: pose.view, pixels: min(568, max(160, Int(ceil(height * scale)))))
         }
         let rig = dynamic ?? (layer === sprite && role != .original
-            ? Studio.shared.draw(pose, actor: role, jump: jump) : nil)
+            ? Studio.shared.draw(pose, actor: role, jump: jump, kit: wardrobe.uniform(for: role)) : nil)
         let custom = layer === sprite && !top && rig == nil ? photo : nil
         let drawing = custom == nil && rig == nil ? Art.photo(life.paced(pose, on: layer), look: look) : nil
         let image = rig?.image ?? custom ?? drawing?.image ?? Images.get(picture, look: look)
@@ -323,15 +359,60 @@ final class CompanionPanel: NSPanel {
         if state.live != nil, state.course == nil {
             // Leave a runway around the actor. Updating the CALayer at subpixel
             // precision avoids WindowServer rounding at every footfall.
-            let w = min(visible.width,ceil(max(440,field.height*4.85)))
-            let h = min(visible.height,ceil(max(390,field.height*4.17)))
-            let reach = CGRect(x:state.foot.x-field.height*1.14,y:state.foot.y-field.height*1.41,
-                width:field.height*2.28,height:field.height*2.84).intersection(visible)
-            if frame.width == w && frame.height == h && frame.contains(reach) {
+            var w = min(visible.width, ceil(max(440, field.height * 4.85)))
+            var h = min(visible.height, ceil(max(390, field.height * 4.17)))
+            let body = CGRect(
+                x: state.foot.x - field.height * 1.14, y: state.foot.y - field.height * 1.41,
+                width: field.height * 2.28, height: field.height * 2.84
+            ).intersection(visible)
+            // The landing line is drawn in this same panel, so the panel has to
+            // take it in as well, as far as the actor's own room allows.
+            var reach = body
+            if let r = state.rim {
+                let mark = CGRect(x: (state.rimX ?? state.foot.x) - 4, y: r.maxY - 4, width: 8, height: 8)
+                let both = body.union(mark.intersection(visible))
+                if both.width <= w && both.height <= h { reach = both }
+            }
+            // Keep the flight and its whole preview in the same coordinate
+            // system. Grow in chunks during a throw and shrink once at rest.
+            var props = CGRect.null
+            func include(_ p: CGPoint, margin: CGFloat) {
+                props = props.union(CGRect(origin: p, size: .zero).insetBy(dx: -margin, dy: -margin))
+            }
+            if let ball = state.ball, ball.opacity > 0 {
+                include(ball.center, margin: 2 * ball.radius + 4)
+            }
+            if let anchor = state.live?.tether {
+                include(CGPoint(x: state.foot.x + anchor.x * state.height,
+                                y: state.foot.y + anchor.y * state.height), margin: 6)
+            }
+            if let target = canvas.aimTarget {
+                include(target, margin: 10)
+                for p in canvas.trajectory { include(p, margin: 6) }
+            }
+            if let aim = state.aim {
+                // The line of a pass aimed by resting the pointer. See ThrowAim.swift.
+                for p in aim.dots { include(p, margin: 6) }
+                if let end = aim.landing { include(end, margin: 12) }
+            }
+            if !props.isNull {
+                reach = reach.union(props.intersection(visible))
+                let step = ceil(max(144, field.height * 1.5))
+                func span(_ standard: CGFloat, _ needed: CGFloat, _ current: CGFloat, _ available: CGFloat) -> CGFloat {
+                    let extra = ceil(max(0, needed - standard) / step) * step
+                    return min(available, max(standard + extra, current))
+                }
+                w = span(w, reach.width, frame.width, visible.width)
+                h = span(h, reach.height, frame.height, visible.height)
+            }
+            if frame.width == w && frame.height == h && visible.contains(frame) && frame.contains(reach) {
                 new = frame
             } else {
-                new = CGRect(x:round(max(visible.minX,min(state.foot.x-w/2,visible.maxX-w))),
-                    y:round(max(visible.minY,min(state.foot.y-h/2,visible.maxY-h))),width:w,height:h)
+                let x = max(reach.maxX - w, min(state.foot.x - w / 2, reach.minX))
+                let y = max(reach.maxY - h, min(state.foot.y - h / 2, reach.minY))
+                new = CGRect(
+                    x: round(max(visible.minX, min(x, visible.maxX - w))),
+                    y: round(max(visible.minY, min(y, visible.maxY - h))), width: w, height: h)
             }
         }
         if new != frame { setFrame(new, display: false) }
@@ -343,6 +424,9 @@ final class CompanionPanel: NSPanel {
         let oldKey = current?.key
         isPreview = state.preview
         canvas.layer?.opacity = state.visibility
+        toy.show(state.ball, in: new, pixels: scale)
+        trajectory.show(canvas.trajectory, toward: canvas.aimTarget, in: new)
+        trace.show(state.aim, in: new, height: state.height)
         if let course = state.course {
             scenery.contents = course.props
             scenery.frame = course.bounds.offsetBy(dx: -new.minX, dy: -new.minY)
@@ -364,13 +448,14 @@ final class CompanionPanel: NSPanel {
             occlusion.isHidden = true
             outline(sprite, height: state.height, lifted: pose.motion == .lift)
         } else if (state.live != nil || state.course != nil || state.jump || pose.motion == .climb || (miniature != nil && pose.motion != .lift)),
-            let shade = FootShadow(state, actor: shadowActor, width: sprite.bounds.width)
+            let shade = FootShadow(state, actor: shadowActor, width: sprite.bounds.width, figure: miniature)
         {
             contact.isHidden = true
             cast.isHidden = false
             occlusion.isHidden = false
             cast.frame = shade.cast.rect.offsetBy(dx: -new.minX, dy: -new.minY)
             cast.opacity = Float(shade.cast.opacity)
+            occlusion.contents = shade.contact.image
             occlusion.frame = shade.contact.rect.offsetBy(dx: -new.minX, dy: -new.minY)
             occlusion.opacity = Float(shade.contact.opacity)
         } else {
@@ -388,12 +473,13 @@ final class CompanionPanel: NSPanel {
         guide.isHidden = state.rim == nil || state.course != nil
         lip.isHidden = guide.isHidden
         if let r = state.rim, !guide.isHidden {
-            let y = r.maxY - origin.y
+            // `new` is the panel as placed; a rigged actor's is not at `origin`.
+            let y = r.maxY - new.minY
             let half = min(77, state.height * 0.49)
-            let x = state.rimX.map { $0 - origin.x } ?? foot.x
+            let x = state.rimX.map { $0 - new.minX } ?? foot.x
             let path = CGMutablePath()
-            path.move(to: CGPoint(x: max(x - half, r.minX - origin.x), y: y))
-            path.addLine(to: CGPoint(x: min(x + half, r.maxX - origin.x), y: y))
+            path.move(to: CGPoint(x: max(x - half, r.minX - new.minX), y: y))
+            path.addLine(to: CGPoint(x: min(x + half, r.maxX - new.minX), y: y))
             guide.path = path; lip.path = path
             guide.opacity = state.preview ? Float((1 - state.phase) * 0.78) : Float(1 - state.rimFade)
             lip.opacity = state.preview ? Float((1 - state.phase) * 0.84) : Float(1 - state.rimFade)
@@ -423,7 +509,7 @@ final class CompanionPanel: NSPanel {
             let radius = 2 + state.phase * 7
             ripple.path = CGPath(
                 ellipseIn: CGRect(
-                    x: target.x - origin.x - radius, y: target.y - origin.y - radius,
+                    x: target.x - new.minX - radius, y: target.y - new.minY - radius,
                     width: 2 * radius, height: 2 * radius), transform: nil)
             ripple.opacity = Float(1 - state.phase)
         }

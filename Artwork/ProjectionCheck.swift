@@ -5,6 +5,22 @@ extension Art {
     /// Shared by the distribution check and the tests. A fallback side
     /// portrait would still be visible but would break the overhead camera.
     package static func checkProjections() -> Bool {
+        guard PortraitMaterial.available else {
+            print("Missing or invalid CastPortraits.png")
+            return false
+        }
+        guard let workshop = workshopPortraits(), workshop.width == 1254, workshop.height == 1254,
+            NinjaHood.page != nil
+        else {
+            print("Missing or invalid WorkshopPortraits.png")
+            return false
+        }
+        guard let wild = wildPortraits(), wild.width == 1536, wild.height == 1024,
+            let field = fieldPortraits(), field.width == 1448, field.height == 1086
+        else {
+            print("Missing or invalid animal portrait sheets")
+            return false
+        }
         var count = 0
         for look in Look.natural {
             for stage in Stage.allCases {

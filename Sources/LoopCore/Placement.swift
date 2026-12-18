@@ -8,6 +8,8 @@ package struct Landmarks: Equatable, Sendable {
     package let boxes: [CGRect]
     /// Fine supports are kept distinct from their enclosing panels.
     package let elements: [ScreenElement]
+    /// Drawn vertical dividers. They can be gripped or hit, never landed on.
+    package let uprights: [CGRect]
     package let blocked: [CGRect]
     package let source: Int32
     /// Ephemeral WindowServer identity. Two windows can have a common owner.
@@ -15,13 +17,17 @@ package struct Landmarks: Equatable, Sendable {
     package let covers: [CGRect]
     package init(
         window: CGRect, buttons: [CGRect] = [], boxes: [CGRect] = [], blocked: [CGRect] = [], source: Int32 = 0,
-        number: UInt32? = nil, covers: [CGRect] = [], elements: [ScreenElement] = []
+        number: UInt32? = nil, covers: [CGRect] = [], elements: [ScreenElement] = [], uprights: [CGRect] = []
     ) {
         self.window = window
         self.buttons = buttons
         self.boxes = boxes
         self.blocked = blocked
         self.elements = elements
+        self.uprights = Array(uprights.lazy.filter {
+            $0.minX.isFinite && $0.minY.isFinite && $0.maxY.isFinite && (0.4...12).contains($0.size.width)
+                && $0.size.height >= 28 && $0.height >= 6 * $0.width && window.intersects($0)
+        }.prefix(96))
         self.source = source; self.number = number; self.covers = covers
     }
     /// AX uses the top-left corner of the primary screen as (0,0).
@@ -33,7 +39,7 @@ package struct Landmarks: Equatable, Sendable {
         return Landmarks(
             window: convert(window), buttons: buttons.map(convert), boxes: boxes.map(convert),
             blocked: blocked.map(convert), source: source, number: number, covers: covers.map(convert),
-            elements: elements.map { ScreenElement($0.kind, convert($0.rect)) })
+            elements: elements.map { ScreenElement($0.kind, convert($0.rect)) }, uprights: uprights.map(convert))
     }
 }
 

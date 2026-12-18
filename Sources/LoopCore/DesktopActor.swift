@@ -3,13 +3,13 @@
 package enum DesktopActor: String, Codable, CaseIterable, Identifiable, Sendable {
     case original
     case tabby, tuxedo, siamese, corgi, fox, rabbit, panda, raccoon
-    case football, astronaut, robot, knight, ninja, firefighter
+    case football, soccer, silk, jet, astronaut, robot, knight, ninja, firefighter
     case penguin, chick, mallard, owl, parrot, puffin
 
     package var id: Self { self }
     package var title: String {
         switch self {
-        case .original: "내 캐릭터"
+        case .original: "아기"
         case .tabby: "치즈 고양이"
         case .tuxedo: "턱시도 고양이"
         case .siamese: "샴 고양이"
@@ -19,6 +19,9 @@ package enum DesktopActor: String, Codable, CaseIterable, Identifiable, Sendable
         case .panda: "판다"
         case .raccoon: "라쿤"
         case .football: "미식축구 선수"
+        case .soccer: "축구 선수"
+        case .silk: "줄타기 곡예사"
+        case .jet: "제트 정비사"
         case .astronaut: "우주비행사"
         case .robot: "로봇"
         case .knight: "기사"
@@ -37,9 +40,12 @@ package enum DesktopActor: String, Codable, CaseIterable, Identifiable, Sendable
 package extension DesktopActor {
     var isCat: Bool { self == .tabby || self == .tuxedo || self == .siamese }
 
+    var playsBall: Bool { self == .football || self == .soccer }
+    var modeled: Bool { self == .soccer || self == .silk || self == .jet }
+
     var wearsGear: Bool {
         switch self {
-        case .football, .astronaut, .robot, .knight, .ninja, .firefighter: true
+        case .football, .soccer, .silk, .jet, .astronaut, .robot, .knight, .ninja, .firefighter: true
         default: false
         }
     }

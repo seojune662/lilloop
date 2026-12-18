@@ -1,10 +1,40 @@
 import Foundation
 import CoreGraphics
 
+/// Match the 3D ball to its free-flight image when hands or boots take
+/// control. The centre is relative to the soles, in body heights and
+/// with the same world axes as a handhold.
+package struct BallGather: Equatable, Sendable {
+    package var center: CGPoint
+    package var phase: CGFloat
+    package let caught: Bool
+    package var angle: CGFloat = 0
+    package var roll: CGFloat = 0
+
+    /// Once touched, draw the ball with the limbs in the same depth buffer.
+    package var attached: Bool { caught || phase >= 0.41 }
+
+    /// Leave the ball down until the fingers have closed around it.
+    package static func lift(at phase: CGFloat) -> CGFloat {
+        let u = min(1, max(0, (phase - 0.46) / 0.54))
+        return u * u * (3 - 2 * u)
+    }
+}
+
 /// Continuous inputs to the skeleton. Lengths and velocities are in body
 /// lengths and seconds. A hand target, when present, is relative to the
 /// soles, in world axes. No exposure number participates in locomotion.
 package struct LiveMotion: Sendable, Equatable {
+    /// The carried ball leaves the rig only during a world-space pass.
+    package var hasLooseBall = false
+    /// Fraction of the fetched toy visible between the corgi's jaws.
+    package var fetched: CGFloat = 0
+    package var ballGesture: CGFloat = 0
+    package var catching: CGFloat = 0
+    package var gather: BallGather?
+    /// Anchor relative to the soles in body heights, in world coordinates.
+    package var tether: CGPoint?
+    package var thrust: CGFloat = 0
     package var seconds: CGFloat = 0
     package var stride: CGFloat = 0
     package var pace: CGFloat = 0
@@ -17,6 +47,11 @@ package struct LiveMotion: Sendable, Equatable {
     package var load: CGFloat = 0
     package var air: CGFloat = 0
     package var grip: CGFloat = 0
+    /// Portion of the grip wrapped around a vertical rail, as opposed
+    /// to a palm planted on the top edge of a ledge.
+    package var poleGrip: CGFloat = 0
+    /// Neutral height of a climbing hold, used to time the opposing foot.
+    package var poleReach: CGFloat = 0.9
     package var hand: CGPoint = .zero
     package var otherHand: CGPoint?
     package var lift: CGFloat = 0
@@ -32,12 +67,72 @@ package struct LiveMotion: Sendable, Equatable {
     package var sit: CGFloat = 0
     package var touch: CGFloat = 0
     package var touchAt: CGPoint = .zero
+    /// A turn of the character's own, while one is on. See Antics.swift.
+    /// Kept out of line: poses are copied about a great deal.
+    package var act: Act? {
+        get { acts.first }
+        set {
+            if let newValue {
+                if acts.isEmpty { acts = [newValue] } else { acts[0] = newValue }
+            } else if !acts.isEmpty {
+                acts = []
+            }
+        }
+    }
+    private var acts = [Act]()
+    /// A pass the player is aiming or has just let go. See AimedThrow.swift.
+    /// Out of line, like `act`.
+    package var pass: PassPose? {
+        get { passes.first }
+        set {
+            if let newValue {
+                if passes.isEmpty { passes = [newValue] } else { passes[0] = newValue }
+            } else if !passes.isEmpty {
+                passes = []
+            }
+        }
+    }
+    private var passes = [PassPose]()
     package init() {}
     package var facesRight: Bool { heading < .pi / 2 }
+
+    /// Objects belong to the old world. A drag or a new simulation keeps
+    /// the articulation but releases its rope, ball and active thrusters.
+    var withoutPlayObjects: Self {
+        var pose = self
+        pose.hasLooseBall = false
+        pose.fetched = 0
+        pose.ballGesture = 0
+        pose.catching = 0
+        pose.gather = nil
+        pose.thrust = 0
+        pose.tether = nil
+        // Nothing in the new world lowers an arm drawn back for a pass.
+        pose.pass = nil
+        return pose
+    }
 
     func blended(toward b: Self, by f: CGFloat) -> Self {
         func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + f * (b - a) }
         var out = self
+        out.hasLooseBall = f < 0.5 ? hasLooseBall : b.hasLooseBall
+        out.fetched = mix(fetched, b.fetched)
+        out.ballGesture = mix(ballGesture, b.ballGesture)
+        out.catching = mix(catching, b.catching)
+        if let a = gather, let end = b.gather, a.caught == end.caught {
+            out.gather = BallGather(
+                center: a.center.interpolate(to: end.center, amount: f),
+                phase: mix(a.phase, end.phase), caught: a.caught,
+                angle: mix(a.angle, end.angle), roll: mix(a.roll, end.roll))
+        } else {
+            out.gather = f < 0.5 ? gather : b.gather
+        }
+        out.thrust = mix(thrust, b.thrust)
+        if let a = tether, let end = b.tether {
+            out.tether = a.interpolate(to: end, amount: f)
+        } else {
+            out.tether = f < 0.5 ? tether : b.tether
+        }
         out.seconds = mix(seconds, b.seconds)
         out.stride = mix(stride, b.stride)
         out.pace = mix(pace, b.pace)
@@ -50,6 +145,8 @@ package struct LiveMotion: Sendable, Equatable {
         out.load = mix(load, b.load)
         out.air = mix(air, b.air)
         out.grip = mix(grip, b.grip)
+        out.poleGrip = mix(poleGrip, b.poleGrip)
+        out.poleReach = mix(poleReach, b.poleReach)
         out.hand = hand.interpolate(to: b.hand, amount: f)
         if otherHand != nil || b.otherHand != nil {
             out.otherHand = (otherHand ?? hand).interpolate(to: b.otherHand ?? b.hand, amount: f)
@@ -65,6 +162,18 @@ package struct LiveMotion: Sendable, Equatable {
         out.sit = mix(sit, b.sit)
         out.touch = mix(touch, b.touch)
         out.touchAt = touchAt.interpolate(to: b.touchAt, amount: f)
+        if var mine = act, let other = b.act, mine.index == other.index, mine.seed == other.seed {
+            mine.time = mix(mine.time, other.time)
+            mine.presence = mix(mine.presence, other.presence)
+            out.act = mine
+        } else {
+            out.act = f < 0.5 ? act : b.act
+        }
+        if let mine = pass, let other = b.pass {
+            out.pass = mine.blended(toward: other, by: f)
+        } else {
+            out.pass = f < 0.5 ? pass : b.pass
+        }
         return out
     }
 }
@@ -94,6 +203,22 @@ struct MotorControl: Sendable {
     var seat: CGFloat = 0
     var reach: CGFloat = 0
     var reachAt = CGPoint.zero
+    /// The turn being performed, given each step like the seat and the
+    /// reach. Only which one it is and how long it lasts are read from it.
+    var show: Act? {
+        get { shows.first }
+        set {
+            if let newValue {
+                if shows.isEmpty { shows = [newValue] } else { shows[0] = newValue }
+            } else if !shows.isEmpty {
+                shows = []
+            }
+        }
+    }
+    private var shows = [Act]()
+    /// Turned to the screen for it.
+    var front = false
+    private var showRate: CGFloat = 0
     init(right: Bool) {
         face = right ? 1 : -1
         pose.heading = right ? 0 : .pi
@@ -111,7 +236,8 @@ struct MotorControl: Sendable {
     mutating func step(
         _ dt: CGFloat, body: Ability, velocity v: CGPoint, traveled: CGFloat,
         gap: CGFloat, windup: CGFloat, climbing: Bool, hold: CGPoint?, second: CGPoint?, air: Bool,
-        flight: Bool, energy: CGFloat, attention: CGFloat, footing: CGFloat, observed: Bool = false
+        flight: Bool, energy: CGFloat, attention: CGFloat, footing: CGFloat, observed: Bool = false,
+        onPole: Bool = false
     ) {
         func damp(_ a: CGFloat, _ b: CGFloat, _ k: CGFloat) -> CGFloat { a + (b - a) * (1 - exp(-k * dt)) }
         func unit(_ x: CGFloat) -> CGFloat { min(1, max(0, x)) }
@@ -138,6 +264,27 @@ struct MotorControl: Sendable {
         pose.sit = unit(pose.sit + seatVelocity * dt)
         pose.touchAt = pose.touch < 0.04 ? reachAt : pose.touchAt.interpolate(to: reachAt, amount: min(1, dt * 26))
         pose.touch = damp(pose.touch, air ? 0 : reach, 12)
+        // A turn takes the body over gradually and gives it back the same
+        // way, whether it ends or is interrupted. Its own clock runs on
+        // meanwhile, so that nothing about it is ever cut to.
+        let wanted = air ? nil : show
+        if let wanted, pose.act?.index != wanted.index || pose.act?.seed != wanted.seed {
+            pose.act = Act(
+                index: wanted.index, name: wanted.name, time: 0, length: wanted.length, seed: wanted.seed, presence: 0)
+            showRate = 0
+        }
+        if var on = pose.act {
+            let k: CGFloat = wanted == nil ? (air ? 30 : 15) : 13
+            showRate += (k * k * ((wanted == nil ? 0 : 1) - on.presence) - 2 * k * showRate) * dt
+            on.time += dt
+            on.presence = unit(on.presence + showRate * dt)
+            if wanted == nil && on.presence < 0.003 {
+                pose.act = nil
+                showRate = 0
+            } else {
+                pose.act = on
+            }
+        }
         if air && !free {
             // The last planted foot determines which knee drives upward.
             lead = cos((pose.stride - 0.21) * 2 * CGFloat.pi) >= 0 ? -1 : 1
@@ -147,7 +294,9 @@ struct MotorControl: Sendable {
         // Extend before impact. A fast fall needs more distance for the
         // same preparation time. A late change of support still eases in.
         let descent = unit(gap / max(0.16, -v.y * 0.129) - 0.27)
-        let airborne: CGFloat = air ? (v.y >= 0 || flight ? 1 : descent) : 0
+        // Grabbing a divider transfers the weight to the hands. This
+        // isn't a takeoff, even if neither shoe is on a level surface.
+        let airborne: CGFloat = air && !onPole ? (v.y >= 0 || flight ? 1 : descent) : 0
         let response: CGFloat = airborne < pose.air ? 37 : 23
         flightRate += dt * (response * response * (airborne - pose.air) - 1.91 * response * flightRate)
         pose.air = unit(pose.air + flightRate * dt)
@@ -163,7 +312,13 @@ struct MotorControl: Sendable {
         shock -= shock * taken
         sideShock -= sideShock * taken
         let pressure: CGFloat = hold == nil ? 0 : 1
-        gripVelocity += dt * (357 * (pressure - pose.grip) - 32 * gripVelocity)
+        if onPole || pose.poleGrip > 0 {
+            // A planned mount has time for the wrists to curve around
+            // the shoulders. Retain the faster spring for a moving lip.
+            gripVelocity += dt * (169 * (pressure - pose.grip) - 22 * gripVelocity)
+        } else {
+            gripVelocity += dt * (357 * (pressure - pose.grip) - 32 * gripVelocity)
+        }
         pose.grip = unit(pose.grip + dt * gripVelocity)
         if let hold {
             pose.hand = pose.grip < 0.08 ? hold : pose.hand.interpolate(to: hold, amount: climbing ? 0.83 : 0.51)
@@ -188,7 +343,7 @@ struct MotorControl: Sendable {
         }
         // A damped turn traverses the camera plane. The mesh keeps the
         // same joints and depth buffer when changing direction.
-        let target: CGFloat = face > 0 ? 0 : .pi
+        let target: CGFloat = front && show != nil && !air ? .pi / 2 : (face > 0 ? 0 : .pi)
         // Let the face lead the chest around the turn by a few degrees.
         // Limit angular velocity at the narrowest, front-facing silhouette.
         let k: CGFloat = body.actor.isCat ? 113 : body.actor.isBird ? 124 : 99
@@ -224,7 +379,7 @@ package struct MotionGuide {
     package init(actor: DesktopActor, stage: Stage, facingRight: Bool, at time: Double, from: LiveMotion?) {
         body = Ability(actor, stage: stage)
         control = MotorControl(right: facingRight)
-        if let from { control.pose = from }
+        if let from { control.pose = from.withoutPlayObjects }
         last = time - PlaySimulation.step
     }
 

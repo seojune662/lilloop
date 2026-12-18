@@ -3,7 +3,7 @@ import simd
 import LoopCore
 
 struct Quadruped: Rigging {
-    private struct Study {
+    struct Study {
         var size: Float, aspect: Float
         var hip, shoulder, ear: UV
         var back: [Skin.Slice], head: [Skin.Slice]
@@ -122,6 +122,7 @@ struct Quadruped: Rigging {
             a.speed = 2.54
         default: break
         }
+        Cast.member(actor, stage: .adult, look: .first).tune(&a)
         self.s = a
     }
 
@@ -266,18 +267,31 @@ struct Quadruped: Rigging {
                 let calf: Bone = front ? (near ? .elbowL : .elbowR) : (near ? .calfL : .calfR)
                 let end: Bone = front ? (near ? .wristL : .wristR) : (near ? .shinL : .shinR)
                 let foot: Bone = front ? (near ? .handL : .handR) : (near ? .footL : .footR)
-                let r: Float = front ? 0.076 : 0.097
+                let r: Float = front ? 0.071 : 0.091
                 let mid: Float = (front ? 0.041 : 0.054) * girth
                 mesh.shaft(
                     thigh, 0, leg, knee, l.x, r * pow(girth, 0.75), mid,
-                    mid: (front ? 0.062 : 0.082) * pow(girth, 0.81), radius: front ? 0.086 : 0.108, depth: 0.84)
-                mesh.shaft(calf, 0, knee, ankle, l.y, mid, 0.028 * girth, radius: 0.047 * girth)
-                mesh.shaft(end, 0, ankle, paw, l.z, 0.03 * girth, 0.028 * girth, radius: 0.036 * girth)
+                    mid: (front ? 0.062 : 0.082) * pow(girth, 0.81), radius: front ? 0.086 : 0.108, depth: 0.90, cap: 0.70, sides: 24)
+                mesh.shaft(calf, 0, knee, ankle, l.y, mid, 0.026 * girth, radius: 0.047 * girth, cap: 0.72, sides: 24)
+                mesh.shaft(end, 0, ankle, paw, l.z, 0.028 * girth, 0.026 * girth, radius: 0.036 * girth, cap: 0.67, sides: 22)
                 mesh.ovoid(
                     foot, 0, paw, xy(0.039, 0.042), V(footHeight * 1.56, footHeight, footHeight * 1.01),
                     offset: V(0.013, 0, 0))
+                if [.corgi, .fox, .raccoon, .panda].contains(actor) {
+                    let toes = actor == .panda || actor == .raccoon ? 5 : 4
+                    for i in 0..<toes {
+                        let z = (Float(i) - Float(toes - 1) * 0.5) * footHeight * 0.36
+                        // The sole remains the original measured support surface.
+                        mesh.ovoid(foot, 0, paw, xy(0.014, 0.022),
+                            V(footHeight * 0.64, footHeight * 0.61, footHeight * 0.28),
+                            offset: V(footHeight * (1.01 - 0.10 * abs(Float(i) - Float(toes - 1) * 0.5)), -footHeight * 0.08, z))
+                    }
+                }
             }
         }
+        let limbs: [Bone] = [.armL, .armR, .elbowL, .elbowR, .wristL, .wristR,
+            .thighL, .thighR, .calfL, .calfR, .shinL, .shinR, .neck]
+        AnimalCoat.grow(&mesh, actor: actor, bones: Set(Bone.cloth + Bone.tail + limbs))
     }
 
     func pose(_ m: LiveMotion, view: SurfaceView) -> Skeleton {
@@ -290,6 +304,11 @@ struct Quadruped: Rigging {
         let pull = d.grip * ease((d.hand.y - 0.239) / 0.501)
         let press = d.grip * ease((0.654 - d.hand.y) / 0.315) * ease(d.hand.y / 0.317)
         let sit = d.sit
+        // The resting wrist bears weight directly below the shoulder.
+        // Retain the full flexion reserve for running, gathering and taking
+        // props. None of this shifts a toe or a contact target.
+        let work = max(d.grip, d.air, max(d.touch, sit), sat(Float(m.act?.presence ?? 0)))
+        let repose = (1 - ease(drive / 0.82)) * (1 - ease(work)) * (1 - ease(abs(d.load) * 2))
         let bow = d.touch * ease((0.41 - d.aim.y) / 0.31)
         // Pitch the back around the loaded front legs. A corgi and a
         // long-legged cat lower their haunches by different amounts.
@@ -372,6 +391,17 @@ struct Quadruped: Rigging {
                 var theta = angleDown(delta) + sweep
                 if last.y < 0.14 { theta -= ease((0.14 - last.y) / 0.13) * 1.14 }
                 let side = 0.32 * sin(1.94 * d.t - t * 4.2) + 0.27 * d.wobble
+                // When a gallop stops, the last links can drop faster
+                // than the pelvis. Lay the brush along the ground without
+                // shortening the segments or suppressing the sideways wag.
+                if actor == .fox || actor == .raccoon {
+                    let clearance: Float = actor == .fox ? 0.118 : 0.074
+                    let floor = clearance - 0.55 * max(d.air, d.grip)
+                    let span = segment * cos(side)
+                    if last.y - span * cos(theta) < floor {
+                        theta = -acos(max(-1, min(1, (last.y - floor) / span)))
+                    }
+                }
                 let basis = rz(theta) * rx(side)
                 sk.set(bone, last, rot: basis)
                 last += basis * V(0, -segment, 0)
@@ -419,6 +449,11 @@ struct Quadruped: Rigging {
                     let wall = min(0.231 + 0.029 * cycle, target.x - 0.037)
                     let up = mixf(0.139 + 0.094 * cycle, max(0, rim) + 0.038 * sin(step * .pi), push)
                     planted = UV(mixf(wall, center, step), footHeight + up)
+                    if m.poleGrip > 0 {
+                        let opposite = near ? d.other : d.hand
+                        let brace = UV(opposite.x - 0.019, footHeight + 0.151 + opposite.y - Float(m.poleReach))
+                        planted = mix2(planted, brace, ease(Float(m.poleGrip)))
+                    }
                 }
                 toe = mix2(toe, planted, d.grip)
                 if front {
@@ -445,7 +480,17 @@ struct Quadruped: Rigging {
                     ? 0.072 + 0.38 * footstep.toe * drive + 0.71 * pull
                     : 0.26 + 0.34 * footstep.toe * drive + 0.56 * pull
                 let ankle = toe - turned(xy(0, -l.z), ankleAngle)
-                let knee = Skeleton.hinge(rootJoint, ankle, l.x, l.y, front ? -1 : 1)
+                let bent = Skeleton.hinge(rootJoint, ankle, l.x, l.y, front ? -1 : 1)
+                let straight = mix2(rootJoint, ankle, l.x / max(0.001, l.x + l.y))
+                let flex: Float
+                switch actor {
+                case .panda: flex = front ? 0.91 : 0.65
+                case .rabbit: flex = front ? 0.66 : 0.18
+                case .corgi: flex = front ? 0.83 : 0.42
+                case .fox: flex = front ? 0.83 : 0.37
+                default: flex = front ? 0.76 : 0.40
+                }
+                let knee = mix2(bent, straight, flex * repose)
                 let thigh: Bone = front ? (near ? .armL : .armR) : (near ? .thighL : .thighR)
                 let calf: Bone = front ? (near ? .elbowL : .elbowR) : (near ? .calfL : .calfR)
                 let end: Bone = front ? (near ? .wristL : .wristR) : (near ? .shinL : .shinR)

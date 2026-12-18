@@ -78,7 +78,7 @@ package struct ScreenLayout: Sendable {
     package init(in bounds: CGRect, objects: [VisibleObject], protected: [CGRect]) {
         self.bounds = bounds
         self.objects = objects.filter {
-            $0.rect.origin.x.isFinite && $0.rect.origin.y.isFinite && $0.rect.width >= 10
+            $0.rect.origin.x.isFinite && $0.rect.origin.y.isFinite && $0.rect.width >= ($0.kind == .separator ? 0.4 : 10)
                 && $0.rect.height >= ($0.kind == .separator ? 0.5 : 6)
                 && bounds.insetBy(dx: -0.5, dy: -0.5).contains($0.rect)
         }

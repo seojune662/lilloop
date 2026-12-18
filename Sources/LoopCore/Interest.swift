@@ -12,6 +12,8 @@ package struct Engagement: Sendable, Equatable {
         case bat
         /// Sit down on it.
         case sit
+        /// Take hold of a knob and really move it. See Mischief.swift.
+        case pull
     }
     package let act: Act
     /// Nil for a plain box or the top of a window.
@@ -62,10 +64,10 @@ struct Temper: Sendable {
         } else if actor == .original || actor.wearsGear {
             dangles = true
             switch actor {
-            case .football: (watches, touches, sits, hurdles, mounts, lull) = (0.2, 0.06, 0.5, 0.65, 0.2, 6)
-            case .ninja: (watches, touches, sits, hurdles, mounts, lull) = (0.2, 0.08, 0.35, 0.7, 0.2, 6)
+            case .football, .soccer: (watches, touches, sits, hurdles, mounts, lull) = (0.2, 0.06, 0.5, 0.65, 0.2, 6)
+            case .silk, .ninja: (watches, touches, sits, hurdles, mounts, lull) = (0.2, 0.08, 0.35, 0.7, 0.2, 6)
             case .robot: (watches, touches, sits, hurdles, mounts, lull) = (0.4, 0.4, 0.3, 0.15, 0.15, 5)
-            case .astronaut, .knight, .firefighter:
+            case .jet, .astronaut, .knight, .firefighter:
                 (watches, touches, sits, hurdles, mounts, lull) = (0.3, 0.2, 0.4, 0.25, 0.15, 5.5)
             default:
                 switch stage {
@@ -137,6 +139,106 @@ struct Interest: Sendable {
     /// The edge it is on its way to, for the low thing that stands on it.
     private var headed: (lane: Foothold.ID, rect: CGRect, until: Double, draw: CGFloat)?
     private var sought = 0.0
+    /// A turn of the character's own, in progress. See Antics.swift.
+    struct Turn: Sendable {
+        let index: Int
+        let antic: Antic
+        let began, ends: Double
+        let seed: CGFloat
+        let face: CGFloat
+        let rail: Foothold.ID
+        let spot: CGPoint
+        let anchor: CGPoint
+    }
+    /// Small memories for each occasion. Unseen turns get a modest first
+    /// chance when they finally become eligible; nothing bypasses `fits`.
+    private struct TurnMemory: Sendable {
+        var recent = [Int]()
+        var seen = Set<Int>() // Bounded by the fixed repertoire, not session length.
+
+        func adjustment(for index: Int) -> CGFloat {
+            let novelty: CGFloat = seen.contains(index) ? 1 : 2
+            guard let at = recent.lastIndex(of: index) else { return novelty }
+            let ago = recent.count - 1 - at
+            return novelty * [0.10, 0.35, 0.65][ago]
+        }
+
+        mutating func remember(_ index: Int) {
+            seen.insert(index)
+            if recent.count == 3 { recent.removeFirst() }
+            recent.append(index)
+        }
+    }
+
+    /// All that turns need is kept out of line. A simulation is a value
+    /// that is handed about whole, and stays the size it was.
+    private struct Fancy: Sendable {
+        var turn: Turn?
+        let repertoire: Repertoire
+        var playful = false
+        var cheeky = false
+        var turns = 0
+        let grown: Bool
+        var luck: UInt64
+        var amused: Double
+        var idleMemory = TurnMemory()
+        var pokeMemory = TurnMemory()
+        var staged: (index: Int, rail: Foothold.ID, spot: CGFloat, until: Double)?
+        var poked: Double?
+        /// Mischief: what may be pulled, the pull in progress, and when
+        /// the next one may begin. It draws numbers of its own as well.
+        var mischief = false
+        var handles = [Handle]()
+        var haul: Haul?
+        var hauls = 0
+        var grips = 0
+        var meddled = 0.0
+        var whim: UInt64 = 0
+        var haulAgain = false
+        var bent: (handle: Int, rail: Foothold.ID, spot: CGFloat, until: Double)?
+    }
+    /// Always exactly one.
+    private var fancy: [Fancy]
+    private(set) var turn: Turn? {
+        get { fancy[0].turn }
+        set { fancy[0].turn = newValue }
+    }
+    var repertoire: Repertoire { fancy[0].repertoire }
+    /// Off until the desktop asks for it, like `enabled`.
+    var playful: Bool {
+        get { fancy[0].playful }
+        set { fancy[0].playful = newValue }
+    }
+    /// Whether the player allows the rude ones.
+    var cheeky: Bool {
+        get { fancy[0].cheeky }
+        set { fancy[0].cheeky = newValue }
+    }
+    private(set) var turns: Int {
+        get { fancy[0].turns }
+        set { fancy[0].turns = newValue }
+    }
+    private var grown: Bool { fancy[0].grown }
+    /// Turns draw their own numbers, so that everything else a session
+    /// does is decided the same with or without them.
+    private var luck: UInt64 {
+        get { fancy[0].luck }
+        set { fancy[0].luck = newValue }
+    }
+    private var amused: Double {
+        get { fancy[0].amused }
+        set { fancy[0].amused = newValue }
+    }
+    /// The turn it means to do once it stands where there is room for it.
+    private var staged: (index: Int, rail: Foothold.ID, spot: CGFloat, until: Double)? {
+        get { fancy[0].staged }
+        set { fancy[0].staged = newValue }
+    }
+    /// When the player last touched it, until it has answered.
+    private var poked: Double? {
+        get { fancy[0].poked }
+        set { fancy[0].poked = newValue }
+    }
     /// The simulation is asked again this often while something goes on,
     /// so that whatever interrupts it is not waited out.
     private static let glance = 1.2
@@ -144,6 +246,12 @@ struct Interest: Sendable {
     init(_ actor: DesktopActor, stage: Stage, seed: UInt64) {
         temper = Temper(actor, stage: stage)
         state = seed ^ 0x6c62272e07bb0142
+        fancy = [
+            Fancy(
+                repertoire: Repertoire.of(actor, stage: stage), grown: actor != .original || stage.isAdult,
+                luck: seed ^ 0x2545f4914f6cdd1d, amused: 2.5 + 3.5 * Double(seed % 1000) / 1000)
+        ]
+        fancy[0].whim = seed ^ 0x51afd7ed558ccd25
     }
 
     private mutating func next() -> CGFloat {
@@ -173,6 +281,7 @@ struct Interest: Sendable {
         guard let now = current else { return }
         current = nil
         ended = (now, time, whole)
+        if now.act == .pull { fancy[0].haul = nil }
         rested = max(rested, time + temper.lull * Double(0.6 + 0.9 * next()))
     }
 
@@ -205,11 +314,18 @@ struct Interest: Sendable {
         let h = world.scale
         let arrived = place != base.id
         place = base.id
+        if let now = turn {
+            // Asked again in the middle of a turn. Carry on with it.
+            if time < now.ends - 0.05, Self.same(now.rail, now.anchor, base), abs(p.x - now.spot.x) < 0.2 * h {
+                return .stay(min(now.ends - time, Self.glance), face: now.face)
+            }
+            endTurn(time)
+        }
         if let now = current {
             // Asked again in the middle of it. Carry on if the thing is
             // still there.
             if time < now.ends - 0.05, Self.same(now, base), abs(p.x - now.spot.x) < 0.2 * h,
-                now.act == .sit || Self.find(now.subject, in: world) != nil
+                now.act == .sit || now.act == .pull || Self.find(now.subject, in: world) != nil
             {
                 return .stay(min(now.ends - time, Self.glance), face: now.face)
             }
@@ -233,6 +349,22 @@ struct Interest: Sendable {
                     want.act, kind: kind, subject: rect, point: reach.point, from: p, on: base, face: reach.face,
                     time: time, seconds: seconds(for: want.act))
             }
+        }
+        if let want = fancy[0].bent {
+            // It walked up to a knob. Take hold if the knob is still there.
+            fancy[0].bent = nil
+            if mischief, want.rail == base.id, abs(p.x - want.spot) < 0.2 * h, time < want.until,
+                let handle = fancy[0].handles.first(where: { $0.id == want.handle }), handle.usable,
+                let wish = seize(handle, from: p, on: base, facing: facing, height: height, time: time)
+            {
+                return wish
+            }
+        }
+        if let show = perform(
+            .idle, from: p, on: base, facing: facing, height: height, energy: energy, in: world, time: time,
+            body: body)
+        {
+            return show
         }
         guard energy > 0.3 else { return nil }
         if temper.hurdles > 0, time >= sprung {
@@ -267,6 +399,9 @@ struct Interest: Sendable {
         let invited = arrived && bound == base.id
         if arrived { bound = nil }
         guard time >= rested || invited else { return nil }
+        if let prank = meddle(from: p, on: base, facing: facing, height: height, in: world, time: time, body: body) {
+            return prank
+        }
         if let seat = sit(at: p, on: base, facing: facing, height: height, energy: energy, in: world, time: time) {
             return seat
         }
@@ -296,6 +431,8 @@ struct Interest: Sendable {
         case .touch: 2.1 + 1.5 * Double(next())
         case .bat: 1.9 + 1.5 * Double(next())
         case .sit: 2.6 + 2.8 * Double(next())
+        // As long as it takes. The pull ends itself. See `haul`.
+        case .pull: 14
         }
     }
 
@@ -322,9 +459,170 @@ struct Interest: Sendable {
                 abs(frame.minX - done.subject.minX) < 4, next() < min(0.6, 0.8 * temper.sits)
             else { return nil }
             return sit(at: p, on: base, facing: facing, height: height, energy: 0, in: world, time: time, sure: true)
-        case .sit:
+        case .sit, .pull:
             return nil
         }
+    }
+
+    // MARK: Turns of its own
+
+    private mutating func chance() -> CGFloat {
+        luck &+= 0x9e3779b97f4a7c15
+        var z = luck
+        z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9
+        z = (z ^ (z >> 27)) &* 0x94d049bb133111eb
+        z = z ^ (z >> 31)
+        return CGFloat(z >> 11) / 9007199254740992
+    }
+
+    private static func same(_ rail: Foothold.ID, _ anchor: CGPoint, _ base: Foothold) -> Bool {
+        if base.id == rail { return true }
+        guard let frame = base.perch?.frame, rail != .ground else { return false }
+        return base.id.kind == rail.kind && frame.origin.distance(to: anchor) < 3
+    }
+
+    private func fits(
+        _ antic: Antic, _ occasion: Antic.Occasion, on base: Foothold, at p: CGPoint, height: CGFloat,
+        energy: CGFloat, in world: Playfield
+    ) -> Bool {
+        guard antic.occasion == occasion, !antic.cheeky || (cheeky && grown), antic.energy.contains(energy),
+            base.high - base.low >= antic.room * height, world.top - p.y >= antic.headroom * height
+        else { return false }
+        if antic.seated, temper.dangles {
+            // Legs go over the edge, as when it sits down for a rest.
+            let under = world.impact(
+                from: CGPoint(x: p.x, y: base.y - 1), to: CGPoint(x: p.x, y: world.ground.y), passing: base.id)
+            guard base.y - (under?.0.y ?? world.ground.y) >= 0.3 * height else { return false }
+        }
+        return true
+    }
+
+    /// Picks a turn for the occasion and begins it, or sets out for the
+    /// place on this edge where there is room for it.
+    private mutating func perform(
+        _ occasion: Antic.Occasion, from p: CGPoint, on base: Foothold, facing: CGFloat, height: CGFloat,
+        energy: CGFloat, in world: Playfield, time: Double, body: Ability
+    ) -> Wish? {
+        guard playful, turn == nil, !repertoire.antics.isEmpty else { return nil }
+        let h = world.scale
+        if let plan = staged {
+            staged = nil
+            if plan.rail == base.id, time < plan.until, abs(p.x - plan.spot) < 0.2 * h,
+                repertoire.antics.indices.contains(plan.index),
+                fits(
+                    repertoire.antics[plan.index], repertoire.antics[plan.index].occasion, on: base, at: p,
+                    height: height, energy: energy, in: world)
+            {
+                return start(plan.index, from: p, on: base, facing: facing, time: time)
+            }
+        }
+        if occasion == .idle {
+            guard time >= amused else { return nil }
+            guard chance() < repertoire.eagerness else {
+                amused = time + 1 + 2 * Double(chance())
+                return nil
+            }
+        } else if chance() >= repertoire.answers {
+            return nil
+        }
+        var total: CGFloat = 0
+        var choices = [(index: Int, upTo: CGFloat)]()
+        let memory = occasion == .poked ? fancy[0].pokeMemory : fancy[0].idleMemory
+        for (i, antic) in repertoire.antics.enumerated()
+        where fits(antic, occasion, on: base, at: p, height: height, energy: energy, in: world) {
+            // Poke replies must not erase the last idle performance, or
+            // vice versa. Authored weights still set the base odds.
+            let weight = antic.weight * memory.adjustment(for: i)
+            guard weight > 0 else { continue }
+            total += weight
+            choices.append((i, total))
+        }
+        guard let last = choices.last else {
+            if occasion == .idle { amused = time + 2 }
+            return nil
+        }
+        let draw = chance() * total
+        let index = choices.first { draw < $0.upTo }?.index ?? last.index
+        let half = min(repertoire.antics[index].room * height, base.high - base.low) / 2
+        let spot = min(base.high - half, max(base.low + half, p.x))
+        if abs(spot - p.x) > 0.1 * h {
+            staged = (index, base.id, spot, time + 5)
+            return .go(
+                Aim(
+                    edge: base, end: base.point(spot), launchX: spot, side: spot > p.x ? 1 : -1, lift: 0,
+                    pace: body.run * 0.6, intent: .trot))
+        }
+        return start(index, from: p, on: base, facing: facing, time: time)
+    }
+
+    private mutating func start(_ index: Int, from p: CGPoint, on base: Foothold, facing: CGFloat, time: Double) -> Wish {
+        let antic = repertoire.antics[index]
+        let length =
+            antic.seconds.lowerBound + (antic.seconds.upperBound - antic.seconds.lowerBound) * Double(chance())
+        turn = Turn(
+            index: index, antic: antic, began: time, ends: time + length, seed: chance(), face: facing,
+            rail: base.id, spot: p, anchor: base.perch?.frame.origin ?? .zero)
+        turns += 1
+        if antic.occasion == .poked {
+            fancy[0].pokeMemory.remember(index)
+        } else {
+            fancy[0].idleMemory.remember(index)
+        }
+        poked = nil
+        return .stay(min(length, Self.glance), face: facing)
+    }
+
+    private mutating func endTurn(_ time: Double) {
+        guard turn != nil else { return }
+        turn = nil
+        let gap = repertoire.lull
+        amused = time + gap.lowerBound + (gap.upperBound - gap.lowerBound) * Double(chance())
+        // The body takes a moment to come back to itself.
+        rested = max(rested, time + 0.6)
+    }
+
+    /// The player has touched it. What it was doing for itself stops, and
+    /// it may have an answer once it has looked round.
+    mutating func poke(at time: Double) {
+        guard playful else { return }
+        if let now = turn, now.antic.occasion != .poked { endTurn(time) }
+        poked = time
+    }
+
+    var isReacting: Bool { turn?.antic.occasion == .poked }
+
+    /// Asked before anything else is considered: a turn in answer to the player.
+    mutating func react(
+        from p: CGPoint, on base: Foothold, facing: CGFloat, height: CGFloat, energy: CGFloat, in world: Playfield,
+        time: Double, body: Ability
+    ) -> Wish? {
+        guard playful else { return nil }
+        if let now = turn, now.antic.occasion == .poked {
+            if time < now.ends - 0.05, Self.same(now.rail, now.anchor, base), abs(p.x - now.spot.x) < 0.2 * world.scale {
+                return .stay(min(now.ends - time, Self.glance), face: now.face)
+            }
+            endTurn(time)
+        }
+        let waiting = staged.map { repertoire.antics.indices.contains($0.index) && repertoire.antics[$0.index].occasion == .poked } ?? false
+        guard waiting || poked != nil else { return nil }
+        if let at = poked {
+            poked = nil
+            guard time - at < 4 else { return nil }
+        }
+        guard turn == nil, current == nil else { return nil }
+        return perform(
+            .poked, from: p, on: base, facing: facing, height: height, energy: energy, in: world, time: time,
+            body: body)
+    }
+
+    /// A turn by name, now, whatever the odds. Returns how long it lasts.
+    mutating func begin(_ name: String, from p: CGPoint, on base: Foothold, facing: CGFloat, time: Double) -> Double? {
+        guard let index = repertoire.antics.firstIndex(where: { $0.name == name }) else { return nil }
+        if current != nil { finish(time, whole: false) }
+        turn = nil
+        staged = nil
+        _ = start(index, from: p, on: base, facing: facing, time: time)
+        return turn.map { $0.ends - $0.began }
     }
 
     // MARK: Sitting
@@ -719,6 +1017,216 @@ struct Interest: Sendable {
         return best.plan
     }
 
+    // MARK: Mischief
+
+    /// Really moving a thing in another app's window: taking hold of the
+    /// knob of a scroll bar and pulling it along. Off until the desktop
+    /// asks for it. The hand asks, and whoever owns the knob moves it; the
+    /// hand then stays where the knob really is.
+    var mischief: Bool {
+        get { fancy[0].mischief }
+        set {
+            fancy[0].mischief = newValue
+            if !newValue {
+                fancy[0].handles = []
+                fancy[0].bent = nil
+            }
+        }
+    }
+    var handles: [Handle] {
+        get { fancy[0].handles }
+        set { fancy[0].handles = newValue }
+    }
+    var hauls: Int { fancy[0].hauls }
+    var tug: Tug? {
+        guard current?.act == .pull, let pull = fancy[0].haul, pull.step == .pull else { return nil }
+        return Tug(handle: pull.handle, grip: pull.grip, travel: pull.travel)
+    }
+
+    private mutating func whim() -> CGFloat {
+        fancy[0].whim &+= 0x9e3779b97f4a7c15
+        var z = fancy[0].whim
+        z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9
+        z = (z ^ (z >> 27)) &* 0x94d049bb133111eb
+        z = z ^ (z >> 31)
+        return CGFloat(z >> 11) / 9007199254740992
+    }
+
+    /// Where a hand would close on the knob from a body standing at `x`,
+    /// and how far it could take it without the feet moving: the longer
+    /// of the two ways, or the one asked for.
+    private func grasp(
+        _ handle: Handle, on base: Foothold, height: CGFloat, facing: CGFloat, at x: CGFloat, way only: CGFloat? = nil
+    ) -> (hold: CGPoint, way: CGFloat, length: CGFloat, face: CGFloat)? {
+        let knob = handle.knob
+        guard let reach = contact(with: knob, on: base, height: height, facing: facing, at: x) else { return nil }
+        let room = handle.room
+        var best: (hold: CGPoint, way: CGFloat, length: CGFloat, face: CGFloat)?
+        func offer(_ point: CGPoint, _ way: CGFloat, _ length: CGFloat) {
+            guard only == nil || only == way, length >= max(8, 0.07 * height), length > (best?.length ?? 0) else {
+                return
+            }
+            best = (CGPoint(x: point.x - knob.minX, y: point.y - knob.minY), way, length, reach.face)
+        }
+        switch handle.axis {
+        case .vertical:
+            // As low and as high as a hand goes.
+            let low = base.y + max(temper.low, 0.1) * height, high = base.y + min(temper.high, 0.93) * height
+            let top = min(knob.maxY - 2, high), bottom = max(knob.minY + 2, low)
+            guard top >= bottom else { return nil }
+            offer(CGPoint(x: reach.point.x, y: top), -1, min(top - low, room.back))
+            offer(CGPoint(x: reach.point.x, y: bottom), 1, min(high - bottom, room.forward))
+        case .horizontal:
+            // As near and as far ahead as a hand goes.
+            let near = x + reach.face * temper.near * 0.7 * height, far = x + reach.face * temper.far * height
+            let left = max(knob.minX + 2, min(near, far)), right = min(knob.maxX - 2, max(near, far))
+            guard right >= left else { return nil }
+            offer(CGPoint(x: right, y: reach.point.y), -1, min(right - min(near, far), room.back))
+            offer(CGPoint(x: left, y: reach.point.y), 1, min(max(near, far) - left, room.forward))
+        }
+        return best
+    }
+
+    /// The nearest place on this edge from which the knob can be pulled.
+    private func perch(
+        for handle: Handle, from p: CGPoint, on base: Foothold, height: CGFloat, facing: CGFloat, scale h: CGFloat
+    ) -> CGFloat? {
+        let knob = handle.knob
+        let middle = (temper.near + temper.far) * 0.5 * height
+        var best: CGFloat?
+        for spot in [p.x, knob.minX - middle, knob.maxX + middle] where base.contains(spot) && abs(spot - p.x) < 2.8 * h {
+            let turned: CGFloat = spot < knob.minX ? 1 : (spot > knob.maxX ? -1 : facing)
+            guard grasp(handle, on: base, height: height, facing: turned, at: spot) != nil else { continue }
+            if abs(spot - p.x) < abs((best ?? .infinity) - p.x) { best = spot }
+        }
+        return best
+    }
+
+    /// A knob within a few steps, now and then.
+    private mutating func meddle(
+        from p: CGPoint, on base: Foothold, facing: CGFloat, height: CGFloat, in world: Playfield, time: Double,
+        body: Ability
+    ) -> Wish? {
+        guard mischief, fancy[0].haul == nil, time >= fancy[0].meddled, !fancy[0].handles.isEmpty else { return nil }
+        let h = world.scale
+        // Not every time it stands near one.
+        guard whim() < 0.65 else {
+            fancy[0].meddled = time + 2 + 4 * Double(whim())
+            return nil
+        }
+        var best: (walk: CGFloat, handle: Handle, spot: CGFloat)?
+        for handle in fancy[0].handles where handle.usable && world.frame.intersects(handle.knob) {
+            guard abs(handle.knob.midX - p.x) < 3.4 * h + handle.knob.width / 2,
+                let spot = perch(for: handle, from: p, on: base, height: height, facing: facing, scale: h)
+            else { continue }
+            let walk = abs(spot - p.x)
+            if walk < (best?.walk ?? .infinity) { best = (walk, handle, spot) }
+        }
+        guard let best else { return nil }
+        if best.walk < 0.1 * h {
+            return seize(best.handle, from: p, on: base, facing: facing, height: height, time: time)
+        }
+        fancy[0].bent = (best.handle.id, base.id, best.spot, time + 6)
+        return .go(
+            Aim(
+                edge: base, end: base.point(best.spot), launchX: best.spot, side: best.spot > p.x ? 1 : -1, lift: 0,
+                pace: body.run * 0.6, intent: .trot))
+    }
+
+    private static func haulSeconds(_ length: CGFloat, height: CGFloat) -> Double {
+        0.5 + 0.75 * Double(min(1, length / max(1, height)))
+    }
+
+    private mutating func seize(
+        _ handle: Handle, from p: CGPoint, on base: Foothold, facing: CGFloat, height: CGFloat, time: Double
+    ) -> Wish? {
+        let turned: CGFloat = p.x < handle.knob.minX ? 1 : (p.x > handle.knob.maxX ? -1 : facing)
+        guard let plan = grasp(handle, on: base, height: height, facing: turned, at: p.x) else { return nil }
+        fancy[0].hauls += 1
+        fancy[0].grips += 1
+        fancy[0].haulAgain = false
+        // Once, or hand over hand a couple of times.
+        let more = Int(2.7 * whim())
+        fancy[0].haul = Haul(
+            handle: handle.id, grip: fancy[0].grips, way: plan.way, since: time, hold: plan.hold,
+            length: plan.length, seconds: Self.haulSeconds(plan.length, height: height), left: more)
+        // Not again for a good while.
+        fancy[0].meddled = time + 26 + 34 * Double(whim())
+        let point = CGPoint(x: handle.knob.minX + plan.hold.x, y: handle.knob.minY + plan.hold.y)
+        return begin(
+            .pull, kind: nil, subject: handle.knob, point: point, from: p, on: base, face: plan.face, time: time,
+            seconds: seconds(for: .pull))
+    }
+
+    /// The hand for this step of a pull. False once there is no more to do.
+    private mutating func haul(
+        _ motor: inout MotorControl, _ now: Engagement, foot: CGPoint, height: CGFloat, on base: Foothold,
+        time: Double
+    ) -> Bool {
+        guard var pull = fancy[0].haul, let handle = fancy[0].handles.first(where: { $0.id == pull.handle }) else {
+            fancy[0].haul = nil
+            return false
+        }
+        func ease(_ x: Double) -> CGFloat {
+            let u = CGFloat(max(0, min(1, x)))
+            return u * u * (3 - 2 * u)
+        }
+        let knob = handle.knob
+        var hand = CGPoint(x: knob.minX + pull.hold.x, y: knob.minY + pull.hold.y)
+        let t = time - pull.since
+        switch pull.step {
+        case .reach:
+            // Out to the knob, and a moment for the fingers to close.
+            motor.reach = max(fancy[0].haulAgain ? 0.5 : 0, ease(t / 0.3))
+            if t >= 0.42 {
+                pull.step = .pull
+                pull.since = time
+                pull.from = handle.place
+                pull.travel = 0
+                pull.stuck = nil
+            }
+        case .pull:
+            motor.reach = 1
+            pull.travel = pull.way * pull.length * ease(t / pull.seconds)
+            // The knob is what is real. The hand is drawn where the knob
+            // is, and lets go of one that does not come along.
+            let behind = abs(pull.from + pull.travel - handle.place)
+            if behind > max(5, 0.3 * pull.length) { pull.stuck = pull.stuck ?? time } else { pull.stuck = nil }
+            if let stuck = pull.stuck, time - stuck > 0.3 {
+                pull.left = 0
+                pull.step = .release
+                pull.since = time
+            } else if t >= pull.seconds + 0.12 {
+                pull.step = .release
+                pull.since = time
+            }
+        case .release:
+            // The fingers open and the hand comes away from it.
+            let open = ease(t / 0.22)
+            motor.reach = 1 - 0.5 * open
+            hand.x -= now.face * 0.05 * height * open
+            if t >= 0.26 {
+                guard pull.left > 0,
+                    let again = grasp(handle, on: base, height: height, facing: now.face, at: foot.x, way: pull.way)
+                else {
+                    fancy[0].haul = nil
+                    fancy[0].haulAgain = false
+                    return false
+                }
+                fancy[0].grips += 1
+                fancy[0].haulAgain = true
+                pull = Haul(
+                    handle: handle.id, grip: fancy[0].grips, way: pull.way, since: time, hold: again.hold,
+                    length: again.length, seconds: Self.haulSeconds(again.length, height: height),
+                    left: pull.left - 1)
+                hand = CGPoint(x: knob.minX + pull.hold.x, y: knob.minY + pull.hold.y)
+            }
+        }
+        fancy[0].haul = pull
+        motor.reachAt = CGPoint(x: (hand.x - foot.x) / height, y: (hand.y - foot.y) / height)
+        return true
+    }
+
     // MARK: When the screen changes
 
     /// Called when the screen has been read again. False when the thing
@@ -726,7 +1234,7 @@ struct Interest: Sendable {
     /// next move is chosen at once instead of patting the air.
     mutating func revalidate(in world: Playfield, at time: Double) -> Bool {
         if let want = pending, Self.find(want.subject, in: world) == nil { pending = nil }
-        guard let now = current, now.act != .sit else { return true }
+        guard let now = current, now.act != .sit, now.act != .pull else { return true }
         if Self.find(now.subject, in: world) != nil { return true }
         finish(time, whole: false)
         return false
@@ -737,10 +1245,33 @@ struct Interest: Sendable {
     /// Ends what the world has moved away from, and gives the motor the
     /// seat, the hand and the eyes for this step. Returns where to look.
     mutating func drive(
-        _ motor: inout MotorControl, foot: CGPoint, height: CGFloat, support: Foothold?, busy: Bool, time: Double
+        _ motor: inout MotorControl, foot: CGPoint, height: CGFloat, support: Foothold?, busy: Bool,
+        pressed: Bool = false, time: Double
     ) -> CGFloat? {
         motor.seat = 0
         motor.reach = 0
+        motor.show = nil
+        motor.front = false
+        if let now = turn {
+            // A glance from the player does not stop a turn. Being called
+            // away does, and so does the ground going from under it.
+            let moved = support.map { !Self.same(now.rail, now.anchor, $0) } ?? true
+            if time >= now.ends || pressed || moved || abs(foot.x - now.spot.x) >= 0.22 * height + 4
+                || abs(foot.y - now.spot.y) >= 3
+            {
+                endTurn(time)
+            } else {
+                motor.show = Act(
+                    index: now.index, name: now.antic.name, length: CGFloat(now.ends - now.began), seed: now.seed)
+                motor.front = now.antic.facesViewer
+                if now.antic.seated {
+                    // Up again a moment before leaving.
+                    let u = CGFloat(max(0, min(1, (now.ends - time) / 0.35)))
+                    motor.seat = u * u * (3 - 2 * u)
+                }
+                return nil
+            }
+        }
         guard let now = current else { return nil }
         guard time < now.ends else {
             finish(time, whole: true)
@@ -766,6 +1297,13 @@ struct Interest: Sendable {
             return nil
         case .watch:
             return look
+        case .pull:
+            guard haul(&motor, now, foot: foot, height: height, on: base, time: time) else {
+                finish(time, whole: true)
+                return nil
+            }
+            // Eyes on the hand.
+            return atan2(motor.reachAt.y - temper.eye, max(0.2, abs(motor.reachAt.x)))
         case .touch:
             // Out, then pat, pat, pat, and back.
             let weight = ease(t / 0.32) * ease(left / 0.3)
@@ -804,4 +1342,20 @@ package extension PlaySimulation {
     /// How often it has done each thing since the session began.
     func count(of act: Engagement.Act) -> Int { interest.tally[act] ?? 0 }
     var hurdles: Int { interest.hurdles }
+    /// Whether it does turns of its own between one move and the next.
+    /// See Antics.swift.
+    var isPlayful: Bool {
+        get { interest.playful }
+        set { interest.playful = newValue }
+    }
+    /// Whether the player allows the rude ones.
+    var isCheeky: Bool {
+        get { interest.cheeky }
+        set { interest.cheeky = newValue }
+    }
+    /// The turn it is doing right now, if any.
+    var antic: Antic? { interest.turn?.antic }
+    var repertoire: Repertoire { interest.repertoire }
+    /// How many turns it has begun since the session began.
+    var turns: Int { interest.turns }
 }

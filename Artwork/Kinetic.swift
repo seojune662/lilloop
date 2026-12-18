@@ -15,34 +15,100 @@ protocol Rigging {
 package final class Kinetic: @unchecked Sendable {
     package static let shared = Kinetic()
     private let lock = NSLock()
-    private let baking = NSCondition()
-    private var building = Set<String>()
     private lazy var renderer = SkinRenderer()
-    private let cache = NSCache<NSString, Body>()
-    private init() { cache.totalCostLimit = 32 * 1024 * 1024; cache.countLimit = 7 }
+
+    // A cost-limited NSCache can discard the newly inserted model first.
+    // That would rebuild a large mesh on every displayed frame. Keep the
+    // most recently used bodies, and let the panel pin its own visible one.
+    private let baking = NSCondition()
+    private var recent: [Prepared] = []
+    private static let budget = 32 * 1024 * 1024
+    private final class Bake {
+        var finished = false
+        var result: Prepared?
+    }
+    private var building: [String: Bake] = [:]
+    private init() {}
     package var available: Bool { lock.withLock { renderer != nil } }
-    package func prepare(_ actor: DesktopActor, stage: Stage = .adult, look: Look = .first) {
+    package func prepare(_ actor: DesktopActor, stage: Stage = .adult, look: Look = .first, kit: SportsKit = SportsKit()) {
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            _ = body(actor, stage: stage, look: look)
+            _ = load(actor, stage: stage, look: look, kit: kit)
         }
     }
-    private func body(_ actor: DesktopActor, stage: Stage, look: Look) -> Body? {
-        let name = (actor == .original ? "\(actor.rawValue)\(look.id).\(stage.id)" : actor.rawValue) as NSString
-        if let loaded = cache.object(forKey: name) { return loaded }
-        // Preparation runs on a worker. A concurrent first display should
-        // reuse that upload, not manufacture a second copy on the main thread.
-        let key = name as String
-        baking.lock()
-        while building.contains(key) { baking.wait() }
-        if let loaded = cache.object(forKey: name) { baking.unlock(); return loaded }
-        building.insert(key)
-        baking.unlock()
-        defer {
-            baking.lock()
-            building.remove(key)
-            baking.broadcast()
-            baking.unlock()
+
+    /// Only immutable geometry is shared. Each call supplies its own motion.
+    package struct Prepared: Sendable {
+        fileprivate let key: String
+        fileprivate let body: Body
+
+        package func draw(_ motion: LiveMotion, view: SurfaceView = .wall, pixels: Int = 224) -> RenderedFigure? {
+            Kinetic.shared.render(body, motion, view: view, pixels: pixels)
         }
+    }
+
+    // Called with baking locked. The last entry is the most recently displayed.
+    private func take(_ key: String) -> Prepared? {
+        guard let i = recent.lastIndex(where: { $0.key == key }) else { return nil }
+        let hit = recent[i]
+        if i != recent.count - 1 {
+            recent.remove(at: i)
+            recent.append(hit)
+        }
+        return hit
+    }
+
+    package func cached(_ actor: DesktopActor, stage: Stage, look: Look, kit: SportsKit) -> Prepared? {
+        let name = key(actor, stage: stage, look: look, kit: kit)
+        return baking.withLock { take(name) }
+    }
+
+    package func load(
+        _ actor: DesktopActor, stage: Stage, look: Look, kit: SportsKit, reusing visible: Prepared? = nil
+    ) -> Prepared? {
+        let name = key(actor, stage: stage, look: look, kit: kit)
+        if let visible, visible.key == name { return visible }
+        baking.lock()
+        if let loaded = take(name) {
+            baking.unlock()
+            return loaded
+        }
+        // Waiters retain this specific upload even if subsequent selections
+        // displace it before they wake. Other characters can build in parallel.
+        if let pending = building[name] {
+            while !pending.finished { baking.wait() }
+            baking.unlock()
+            return pending.result
+        }
+        let pending = Bake()
+        building[name] = pending
+        baking.unlock()
+
+        let prepared = build(actor, stage: stage, look: look, kit: kit).map { Prepared(key: name, body: $0) }
+        baking.lock()
+        if let prepared {
+            var cost = recent.reduce(prepared.body.cost) { $0 + $1.body.cost }
+            while !recent.isEmpty && (cost > Self.budget || recent.count >= 7) {
+                cost -= recent.removeFirst().body.cost
+            }
+            recent.append(prepared)
+        }
+        pending.result = prepared
+        pending.finished = true
+        building.removeValue(forKey: name)
+        baking.broadcast()
+        baking.unlock()
+        return prepared
+    }
+
+    private func key(_ actor: DesktopActor, stage: Stage, look: Look, kit: SportsKit) -> String {
+        if actor.playsBall {
+            // Heritage is a profile choice and has no effect on the body or athletic ability.
+            return "\(actor.rawValue)/\(kit.appearanceID)"
+        }
+        return actor == .original ? "\(actor.rawValue)\(look.id).\(stage.id)" : actor.rawValue
+    }
+
+    private func build(_ actor: DesktopActor, stage: Stage, look: Look, kit: SportsKit) -> Body? {
         guard let resources = lock.withLock({ renderer.map { ($0.device, $0.queue) } }) else { return nil }
         let (device, queue) = resources
         let costume: any Rigging
@@ -57,6 +123,12 @@ package final class Kinetic: @unchecked Sendable {
             }
             pages = [side, front, photo(0) ?? side, photo(12) ?? side]
             costume = age == .baby ? Crawler(side: side, look: look) : Biped(age: age, look: look, side: side)
+        } else if actor.modeled || actor == .astronaut || actor == .firefighter || actor == .robot || actor == .knight
+            || (actor == .ninja && NinjaHood.page != nil) {
+            // These members replace the entire photographic figure. Sharing only
+            // the skeleton avoids six unused atlas pages and a discarded loft.
+            costume = Biped(actor)
+            pages = []
         } else {
             let photos = ActionPhotos.shared
             guard let side = photos.shot(actor.rawValue, 11)?.image,
@@ -72,30 +144,44 @@ package final class Kinetic: @unchecked Sendable {
                 costume = Quadruped(actor)
             }
         }
-        guard let textile = Textiles(pages) else { return nil }
+        // What this one character adds to the rig it shares. See Cast/Cast.swift.
+        let member = Cast.member(actor, stage: stage, look: look, kit: kit)
+        let rig = Performer(base: costume, member: member, paint: pages.count)
+        guard let textile = Textiles(pages + member.pages()) else { return nil }
         var mesh = Skin(textile)
-        costume.build(&mesh)
-        guard let result = Body(device, queue: queue, mesh: mesh, rig: costume) else { return nil }
-        cache.setObject(result, forKey: name, cost: result.cost)
-        return result
+        rig.build(&mesh)
+        return Body(device, queue: queue, mesh: mesh, rig: rig.fitted(to: mesh), grade: member.grade,
+                    projection: SurfaceProjection.layout(actor, stage: stage))
     }
     package func draw(
         _ motion: LiveMotion, actor: DesktopActor, stage: Stage = .adult, look: Look = .first,
-        view: SurfaceView = .wall, pixels: Int = 224
+        view: SurfaceView = .wall, pixels: Int = 224, kit: SportsKit = SportsKit()
     ) -> RenderedFigure? {
-        guard let body = body(actor, stage: stage, look: look) else { return nil }
+        load(actor, stage: stage, look: look, kit: kit)?.draw(motion, view: view, pixels: pixels)
+    }
+    private func render(_ body: Body, _ motion: LiveMotion, view: SurfaceView, pixels: Int) -> RenderedFigure? {
         let joints = body.rig.pose(motion, view: view).joints
-        return lock.withLock { renderer?.draw(body, joints: joints, pixels: max(80, min(800, pixels))) }
+        let seconds = Float(motion.act?.time ?? motion.seconds.truncatingRemainder(dividingBy: 2048))
+        return lock.withLock {
+            renderer?.draw(body, joints: joints, view: view, pixels: max(80, min(800, pixels)), seconds: seconds)
+        }
     }
 }
 
-private final class Body {
+// Pose evaluation reads a fixed rig. Buffer uploads finish on the same
+// Metal queue as rendering, and mutable encoder state lives under the lock.
+private final class Body: @unchecked Sendable {
     let rig: any Rigging
     let vertices, indices: MTLBuffer
     let cloth: MTLTexture
     let n, cost: Int
+    let volumes: [AirVolume]
     let boxes: [(id: Int, p: V, r: V)]
-    init?(_ gpu: MTLDevice, queue: MTLCommandQueue, mesh: Skin, rig: any Rigging) {
+    let grade: Grade
+    let projection: [SurfaceProjection]
+    init?(_ gpu: MTLDevice, queue: MTLCommandQueue, mesh: Skin, rig: any Rigging, grade: Grade,
+          projection: [SurfaceProjection]) {
+        self.projection = projection
         let fabric = mesh.textile
         let texture = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm,
@@ -119,8 +205,9 @@ private final class Body {
         filter.generateMipmaps(for: t)
         filter.endEncoding()
         upload.commit()
-        self.rig = rig; vertices = v; indices = i; cloth = t; n = mesh.indices.count
-        cost = v.length + i.length + t.allocatedSize
+        self.rig = rig; self.grade = grade; vertices = v; indices = i; cloth = t; n = mesh.indices.count
+        volumes = mesh.volumes
+        cost = v.length + i.length + t.allocatedSize + volumes.count * MemoryLayout<AirVolume>.stride
         boxes = mesh.regions.enumerated().compactMap { (index, box) in
             guard box.min.x.isFinite else { return nil }
             return (index, (box.max + box.min) * 0.5, (box.max - box.min) * 0.5)
@@ -130,12 +217,17 @@ private final class Body {
 
 private final class SkinRenderer {
     let device: MTLDevice
-    let pipeline: MTLRenderPipelineState
-    let depth: MTLDepthStencilState
+    let pipeline, shadowPipeline, airPipeline: MTLRenderPipelineState
+    private let shadow, cameraDepth: MTLTexture
+    private let library: SurfaceLibrary
+    let depth, airDepth: MTLDepthStencilState
     let queue: MTLCommandQueue
     let samples: Int
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     private var surface: Canvas?
+    /// One palette of joints, used again for every draw: each draw is
+    /// finished before the next begins. It is too large to pass inline.
+    private let palette: MTLBuffer
     struct Canvas {
         let paint, depth: MTLTexture
         let msaa: MTLTexture?
@@ -157,31 +249,91 @@ private final class SkinRenderer {
     }
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
-        self.device = device; self.queue = queue
+        guard
+            let palette = device.makeBuffer(
+                length: Bone.allCases.count * MemoryLayout<JointTransform>.stride, options: .storageModeShared)
+        else { return nil }
+        self.device = device; self.queue = queue; self.palette = palette
+        // The light is fixed in body-height units. Reuse one depth image
+        // across figures, just like the pose palette, under Kinetic's lock.
+        let map = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .depth32Float, width: 512, height: 512, mipmapped: false)
+        map.storageMode = .private
+        map.usage = [.renderTarget, .shaderRead]
+        guard let shadow = device.makeTexture(descriptor: map) else { return nil }
+        self.shadow = shadow
+        map.width = 640
+        map.height = 640
+        guard let camera = device.makeTexture(descriptor: map) else { return nil }
+        cameraDepth = camera
         let assets =
             Bundle.main.url(forResource: "LilLoop_LoopArt", withExtension: "bundle").flatMap(Bundle.init(url:))
             ?? Bundle.module
-        guard let source = assets.url(forResource: "Kinetic", withExtension: "metal"),
+        guard let surfaces = SurfaceLibrary(device, queue: queue, assets: assets),
+            let source = assets.url(forResource: "Kinetic", withExtension: "metal"),
             let code = try? String(contentsOf: source, encoding: .utf8)
         else { return nil }
+        self.library = surfaces
         let samples = device.supportsTextureSampleCount(4) ? 4 : 1
         self.samples = samples
         do {
             let library = try device.makeLibrary(source: code, options: nil)
+            guard let vertex = library.makeFunction(name: "jointVertex"),
+                let fragment = library.makeFunction(name: "jointFragment"),
+                let lightVertex = library.makeFunction(name: "lightVertex"),
+                let lightFragment = library.makeFunction(name: "lightFragment"),
+                let airVertex = library.makeFunction(name: "airVertex"),
+                let airFragment = library.makeFunction(name: "airFragment")
+            else { return nil }
             let config = MTLRenderPipelineDescriptor()
-            config.vertexFunction = library.makeFunction(name: "jointVertex")
-            config.fragmentFunction = library.makeFunction(name: "jointFragment")
+            config.vertexFunction = vertex
+            config.fragmentFunction = fragment
             config.rasterSampleCount = samples
             config.colorAttachments[0].pixelFormat = .rgba8Unorm
             config.depthAttachmentPixelFormat = .depth32Float
             pipeline = try device.makeRenderPipelineState(descriptor: config)
+            config.vertexFunction = airVertex
+            config.fragmentFunction = airFragment
+            let blend = config.colorAttachments[0]!
+            blend.isBlendingEnabled = true
+            blend.sourceRGBBlendFactor = .one
+            blend.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            blend.sourceAlphaBlendFactor = .one
+            blend.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            airPipeline = try device.makeRenderPipelineState(descriptor: config)
+            let light = MTLRenderPipelineDescriptor()
+            light.vertexFunction = lightVertex
+            light.fragmentFunction = lightFragment
+            light.depthAttachmentPixelFormat = .depth32Float
+            shadowPipeline = try device.makeRenderPipelineState(descriptor: light)
         } catch { print("Kinetic pipeline", error); return nil }
         let stencil = MTLDepthStencilDescriptor()
         stencil.depthCompareFunction = .less; stencil.isDepthWriteEnabled = true
         guard let state = device.makeDepthStencilState(descriptor: stencil) else { return nil }
         depth = state
+        stencil.isDepthWriteEnabled = false
+        guard let transparent = device.makeDepthStencilState(descriptor: stencil) else { return nil }
+        airDepth = transparent
     }
-    func draw(_ body: Body, joints: [JointTransform], pixels n: Int) -> RenderedFigure? {
+    func draw(_ body: Body, joints: [JointTransform], view: SurfaceView, pixels n: Int, seconds: Float) -> RenderedFigure? {
+        var air: [(part: AirVolume, z: Float)] = []
+        var lamps = (V4.zero, V4.zero)
+        if !body.volumes.isEmpty {
+            for part in body.volumes {
+                let j = joints[part.joint]
+                guard simd_length_squared(j.x) > 0.000001 else { continue }
+                let p = j.position + j.rotation * part.point
+                air.append((part, p.z))
+                if part.radii.w == Float(AirVolume.Medium.ember.rawValue) {
+                    lamps.0 = V4(p + j.rotation.columns.1 * 0.048, simd_length(j.y))
+                } else if part.radii.w == Float(AirVolume.Medium.exhaust.rawValue) {
+                    let start = j.position + (p - j.position) * 0.38
+                    let lamp = V4(start, -simd_length(j.x))
+                    if lamps.0.w == 0 { lamps.0 = lamp } else { lamps.1 = lamp }
+                }
+            }
+            air.sort { $0.z < $1.z }
+        }
         var bounds = Region()
         for box in body.boxes {
             let bone = joints[box.id], r = bone.rotation
@@ -205,6 +357,33 @@ private final class SkinRenderer {
             surface = Canvas(device, samples, (nx + 63) / 64 * 64, (ny + 63) / 64 * 64)
         }
         guard let s = surface, let commands = queue.makeCommandBuffer() else { return nil }
+        let size = min(joints.count, Bone.allCases.count) * MemoryLayout<JointTransform>.stride
+        joints.withUnsafeBytes { palette.contents().copyMemory(from: $0.baseAddress!, byteCount: size) }
+
+        // Render from the light with the very same pose and textile mask.
+        // A wrist can darken the sleeve under it, but transparent margins
+        // of a feather and the hidden joints of a prop cast no rectangle.
+        // A second depth view from the camera gives short-range occlusion
+        // in the folds under arms, collars, boots, and across moving props.
+        for (pass, target) in [shadow, cameraDepth].enumerated() {
+            let light = MTLRenderPassDescriptor()
+            light.depthAttachment.texture = target
+            light.depthAttachment.loadAction = .clear
+            light.depthAttachment.storeAction = .store
+            light.depthAttachment.clearDepth = 1
+            guard let caster = commands.makeRenderCommandEncoder(descriptor: light) else { return nil }
+            caster.setRenderPipelineState(shadowPipeline)
+            caster.setDepthStencilState(depth)
+            caster.setVertexBuffer(body.vertices, offset: 0, index: 0)
+            caster.setVertexBuffer(palette, offset: 0, index: 1)
+            var camera = UInt32(pass)
+            caster.setVertexBytes(&camera, length: MemoryLayout<UInt32>.stride, index: 2)
+            caster.setFragmentTexture(body.cloth, index: 0)
+            caster.drawIndexedPrimitives(
+                type: .triangle, indexCount: body.n, indexType: .uint32, indexBuffer: body.indices, indexBufferOffset: 0)
+            caster.endEncoding()
+        }
+
         let pass = MTLRenderPassDescriptor()
         let paint = pass.colorAttachments[0]!
         paint.clearColor = MTLClearColorMake(0, 0, 0, 0)
@@ -223,12 +402,41 @@ private final class SkinRenderer {
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depth)
         encoder.setVertexBuffer(body.vertices, offset: 0, index: 0)
-        encoder.setVertexBytes(joints, length: joints.count * MemoryLayout<JointTransform>.stride, index: 1)
+        encoder.setVertexBuffer(palette, offset: 0, index: 1)
         var lens = V4((a + b) / (2 * k), (c + d) / (2 * k), 2 * k / Float(w), 2 * k / Float(h))
         encoder.setVertexBytes(&lens, length: MemoryLayout<V4>.stride, index: 2)
+        body.projection.withUnsafeBytes { bytes in
+            encoder.setVertexBytes(bytes.baseAddress!, length: bytes.count, index: 3)
+        }
         encoder.setFragmentTexture(body.cloth, index: 0)
+        encoder.setFragmentTexture(shadow, index: 1)
+        encoder.setFragmentTexture(library.relief, index: 2)
+        encoder.setFragmentTexture(library.room, index: 3)
+        encoder.setFragmentTexture(cameraDepth, index: 4)
+        var overhead: UInt32 = view == .floor ? 1 : 0
+        encoder.setFragmentBytes(&overhead, length: MemoryLayout<UInt32>.stride, index: 1)
+        var grade = body.grade
+        encoder.setFragmentBytes(&grade, length: MemoryLayout<Grade>.stride, index: 0)
+        encoder.setFragmentBytes(&lamps, length: MemoryLayout.size(ofValue: lamps), index: 2)
         encoder.drawIndexedPrimitives(
             type: .triangle, indexCount: body.n, indexType: .uint32, indexBuffer: body.indices, indexBufferOffset: 0)
+        if !air.isEmpty {
+            encoder.setRenderPipelineState(airPipeline)
+            encoder.setDepthStencilState(airDepth)
+            var time = seconds
+            encoder.setFragmentBytes(&time, length: MemoryLayout<Float>.stride, index: 2)
+            // Each inline Metal argument is limited to 4 KiB. Stable order is
+            // retained across batches so nested droplets composite correctly.
+            let batch = 4096 / MemoryLayout<AirVolume>.stride
+            let parts = air.map(\.part)
+            for start in stride(from: 0, to: parts.count, by: batch) {
+                let slice = parts[start..<min(start + batch, parts.count)]
+                slice.withUnsafeBytes { bytes in
+                    encoder.setVertexBytes(bytes.baseAddress!, length: bytes.count, index: 4)
+                }
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: slice.count)
+            }
+        }
         encoder.endEncoding()
         commands.commit()
         commands.waitUntilCompleted()

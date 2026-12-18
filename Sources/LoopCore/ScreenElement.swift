@@ -75,10 +75,11 @@ package extension ScreenLayout {
                 boxes.append(rect)
             }
         }
-        return Landmarks(window: bounds, boxes: boxes, source: source, number: number, elements: elements)
+        return Landmarks(window: bounds, boxes: boxes, source: source, number: number, elements: elements,
+            uprights: objects.filter { $0.kind == .separator && $0.rect.height > $0.rect.width }.map(\.rect))
     }
 }
 
 package extension Landmarks {
-    var count: Int { boxes.count + elements.count }
+    var count: Int { boxes.count + elements.count + uprights.count }
 }

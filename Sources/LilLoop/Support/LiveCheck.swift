@@ -50,12 +50,10 @@ extension Coordinator {
         window.appearance = dark
         await shot(window, "setup-dark")
         window.appearance = light
-        model.finishSetup(
-            identity: CharacterIdentity(look: .first, roots: ["예시"], features: .preset(.first)), name: "Sol",
-            pace: .seasons, at: model.now, desktop: DesktopOptions(view: .wall))
+        model.begin(name: "Sol", with: .tabby, look: .first, at: model.now)
         precondition(model.setup == nil)
         if CommandLine.arguments.contains("--parkour") {
-            model.page = .playground
+            model.page = .store
             await shot(window, "playground", wait: 1.55)
             model.page = .home
             model.space(\.character, .football)
@@ -63,7 +61,7 @@ extension Coordinator {
             model.followRunner = true
             window.appearance = dark
             try? await Task.sleep(for: .milliseconds(220))
-            model.page = .playground
+            model.page = .store
             await shot(window, "playground-dark", wait: 2.89)
             window.setContentSize(window.contentMinSize)
             await shot(window, "playground-small")
@@ -98,6 +96,41 @@ extension Coordinator {
         }
         await shot(window, "home-first")
         model.showTip = false
+        guard Feature.journal else {
+            // The app as it ships now: two pages, three settings panes.
+            precondition(model.actor == .tabby && model.owned == [.tabby] && !model.grows)
+            await shot(window, "home")
+            model.page = .store
+            await shot(window, "store", wait: 1.5)
+            window.appearance = dark
+            await shot(window, "store-dark")
+            model.acquire(.football)
+            model.use(.football)
+            model.message = nil
+            precondition(model.actor == .football && model.owned.count == 2)
+            model.page = .home
+            await shot(window, "home-dark")
+            window.appearance = light
+            model.acquire(.original)
+            model.use(.original)
+            model.message = nil
+            await shot(window, "home-baby")
+            window.setContentSize(window.contentMinSize)
+            await shot(window, "home-min")
+            model.page = .store
+            await shot(window, "store-min", wait: 1.5)
+            for pane in SettingsPane.shown {
+                showSettings(pane)
+                guard let preferences else { preconditionFailure("Missing settings window") }
+                preferences.appearance = light
+                await shot(preferences, "settings-\(pane.rawValue)")
+            }
+            preferences?.orderOut(nil)
+            await showPanel(false, "panel")
+            await showPanel(true, "panel-dark")
+            precondition(!model.privacy.recordTime && model.privacy.rules.isEmpty)
+            return
+        }
         model.update {
             $0.saveGoal(Goal(title: "작업 시작 전 책 한 장 읽기", habit: .study, minutes: 10, created: model.today))
             $0.saveGoal(Goal(title: "점심 먹고 산책하기", habit: .exercise, minutes: 20, created: model.today))
@@ -188,9 +221,7 @@ extension Coordinator {
         // First launch: the setup window is open and the app is in the Dock.
         precondition(model.setup == .firstMeeting && window.isVisible && policy() == .regular)
         precondition(!director.panel.isVisible && !Background.packaged && !Background.opensAtLogin)
-        model.finishSetup(
-            identity: CharacterIdentity(look: .first, roots: ["예시"], features: .preset(.first)), name: "Sol",
-            pace: .seasons, at: model.now, desktop: DesktopOptions(view: .wall))
+        model.begin(name: "Sol", with: .tabby, look: .first, at: model.now)
         await pause()
         precondition(model.setup == nil && model.showTip && director.panel.isVisible)
         // Closing the window leaves the Dock. The companion and the menu stay.
@@ -206,16 +237,24 @@ extension Coordinator {
         }
         print("Panel", surface.frame.size, "key", surface.isKeyWindow, "active", NSApp.isActive)
         precondition(policy() == .accessory && abs(surface.frame.width - 312) < 40 && surface.frame.height > 200)
-        precondition(model.quickAdd(title: "물 한 잔 마시기", habit: .rest) && model.goals.count == 1)
-        model.toggle(model.goals[0])
-        precondition(model.goals[0].isDone(model.today) && !window.isVisible)
+        if Feature.journal {
+            precondition(model.quickAdd(title: "물 한 잔 마시기", habit: .rest) && model.goals.count == 1)
+            model.toggle(model.goals[0])
+            precondition(model.goals[0].isDone(model.today) && !window.isVisible)
+        } else {
+            // A second character is taken and worn without the window.
+            model.acquire(.football)
+            model.use(.football)
+            precondition(model.actor == .football && model.owned.count == 2 && !window.isVisible)
+        }
         togglePanel()
         await pause(0.7)
         precondition(!popover.isShown && policy() == .accessory && !window.isVisible)
         // “LIL LOOP 열기” and Settings bring the Dock icon back while open.
-        showHome(page: .goals)
+        let page: Page = Feature.journal ? .goals : .store
+        showHome(page: page)
         await pause()
-        precondition(window.isVisible && policy() == .regular && model.page == .goals)
+        precondition(window.isVisible && policy() == .regular && model.page == page)
         showSettings(.desktop)
         await pause()
         guard let preferences else { preconditionFailure("Missing settings window") }
@@ -230,7 +269,7 @@ extension Coordinator {
         _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         await pause()
         precondition(window.isVisible && policy() == .regular)
-        print("Verified first-launch window, closing to the menu bar, panel goals, settings and reopen")
+        print("Verified first-launch window, closing to the menu bar, panel use, settings and reopen")
         // Optionally wait for a real reopen from LaunchServices (`open` on
         // the running bundle), which a delegate call above only imitates.
         guard ProcessInfo.processInfo.arguments.contains("--await-reopen") else { return }

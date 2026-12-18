@@ -1,0 +1,13 @@
+# Player and performer portraits
+
+The built-in ImageGen tool generated [WorkshopPortraits.png](../../Artwork/Media/WorkshopPortraits.png). The upper pair is a fictional adult football player. The lower pair supplies the eyes and fabric texture for the masked performer.
+
+## Generation prompt
+
+```text
+Square high-resolution realistic photographic texture atlas for two original fictional fully clothed ADULT characters. Exactly TWO rows and TWO equal width columns, precisely four equal square studio headshots edge-to-edge without any labels, text, watermarks, frame edges or accessories. Upper left looks straight into lens, upper right exact same man with head turned ninety degrees looking to the RIGHT in true profile. Lower left a different man directly facing camera, lower right exactly same lower man in a true profile facing RIGHT. Same full scale in all cells. Each whole head, from crown to chin with ears or cloth ties and start of shoulders, clearly contained in its own cell with a small margin. Light grey seamless studio background. Calibrated true neutral even diffuse soft exposure, natural expression, eyes open, crisp eyelashes, no dramatic shadow. Upper and lower subjects are fictional nobodies with no resemblance to a celebrity or public figure.
+
+UPPER ROW: Athletic broad-faced 27-year-old male American football player, warm medium-deep brown complexion, dark brown eyes, naturally textured short black tight curls cropped close at the sides, clean-shaven, relaxed mouth closed, broad nose and strong jaw. No helmets, no visor, no hat, no jewelry, clear bare face, no markings, no face paint, navy blue crew neck warm-up top with no logo. Same person front and right-facing profile. Realistic skin pores and natural small asymmetries.
+LOWER ROW: 32-year-old male stage performer wearing a traditional dark charcoal Japanese shinobi cloth outfit, with a close-fitting matte black wrapped woven hood and matte charcoal face cloth wrapped over nose and mouth. A narrow continuous natural opening across the upper face revealing both dark brown eyes, upper nose bridge, forehead and eyebrows. Calm, alert natural expression in this visible band. Real overlapping folds of black cotton linen, textured weave lifted a little above pure black by the studio light. A black cloth knot at the back of the head, no streaming ties, no ornaments. Neck to shoulders covered by the dark cloth. Identical costume, proportions, light and visible face in both front and side, front view at bottom left and profile with nose facing RIGHT in bottom right.
+All four portraits at eye-level, long lens, soft uniform focus and professional RAW studio photography, not illustration or a 3D render. No weapons, symbols, superhero motifs or designs.
+```

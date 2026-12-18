@@ -136,7 +136,7 @@ package final class ActionPhotos: @unchecked Sendable {
     }
 
     package func checkPhotos() -> Bool {
-        for actor in DesktopActor.allCases where actor != .original {
+        for actor in DesktopActor.allCases where actor != .original && !actor.modeled {
             guard boxes[actor.rawValue]?.count == 16 else { return false }
             for index in 0..<16 where shot(actor.rawValue, index) == nil { return false }
             for row in 0..<4 where portrait(actor, row) == nil { return false }
@@ -156,7 +156,7 @@ package final class ActionPhotos: @unchecked Sendable {
     /// Prefetch once at selection. Keep PNG decoding off the first
     /// run-up and the moment a previously unseen pose catches the wall.
     package func prepare(_ actor: DesktopActor) {
-        guard actor != .original else { return }
+        guard actor != .original && !actor.modeled else { return }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             _ = shot(actor.rawValue, 11)
             if actor == .football || actor.isCat {
@@ -273,6 +273,11 @@ extension ActionPhotos {
     /// constant scale even when paws and elbows change the bounding box.
     func frame(_ actor: DesktopActor, _ pose: PortraitPose, jump: Bool) -> RenderedFigure? {
         guard actor != .original else { return nil }
+        if actor.modeled {
+            // The authored cast has no photographs. The same registered
+            // pose is available to legacy course and inspection clients.
+            return Studio.shared.draw(pose, actor: actor, jump: jump, pixels: 160)
+        }
         let size = Size(actor)
         let name = actor.rawValue, tick = pose.tick
         let bird = actor.isBird

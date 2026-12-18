@@ -14,29 +14,39 @@ struct PrivacyPane: View {
         let observance = model.privacy
         Form {
             Section {
-                Toggle("앱 사용 시간 기록", isOn: toggle(\Monitoring.recordTime))
-                Text("앞에 있는 허용 앱의 이름과 ID, 날짜, 분류, 누적 시간만 이 Mac에 30일간 보관합니다. 기본적으로 2분 동안 입력이 없으면 기록을 멈춥니다.")
-                    .caption().fixedSize(horizontal: false, vertical: true)
+                if Feature.journal {
+                    Toggle("앱 사용 시간 기록", isOn: toggle(\Monitoring.recordTime))
+                    Text("앞에 있는 허용 앱의 이름과 ID, 날짜, 분류, 누적 시간만 이 Mac에 30일간 보관합니다. 기본적으로 2분 동안 입력이 없으면 기록을 멈춥니다.")
+                        .caption().fixedSize(horizontal: false, vertical: true)
+                }
                 Toggle("윈도우와 상자 위치 읽기", isOn: toggle(\Monitoring.readGeometry))
                 Text("손쉬운 사용으로 허용한 앱의 일부 요소를 찾습니다. 그 앱이 맨 앞에 없어도 창이 보이면 읽습니다. 드래그할 때 쓰는 창의 바깥 테두리는 별도 권한 없이 확인합니다.")
                     .caption().fixedSize(horizontal: false, vertical: true)
                 if #available(macOS 15.2, *) {
                     if let action = model.onBoxes {
-                        Button(model.boxAction, action: action)
+                        if model.linkedWindow {
+                            Button("창 연결 해제", action: action)
+                        } else {
+                            Toggle(
+                                "창 안의 글자와 버튼도 밟기",
+                                isOn: Binding(
+                                    get: { model.hasBoxes }, set: { on in if on != model.hasBoxes { action() } })
+                            )
                             .disabled(!model.hasBoxes && (model.privacy.paused || !model.prefs.showCompanion))
+                        }
                         if let status = model.detectionStatus {
                             if !observance.paused, model.prefs.showCompanion, let show = model.onBoxDetails {
-                                Button(model.boxDetails, action: show)
+                                Button(model.needsRecording ? "화면 기록 설정 열기…" : "밟을 수 있는 곳 보기", action: show)
                             }
                             Text(status).caption().fixedSize(horizontal: false, vertical: true)
                         } else if let single = model.onSingleWindow {
                             Button("창 하나만 허용하기…", action: single)
                                 .disabled(model.privacy.paused || !model.prefs.showCompanion)
                         }
-                        Text("자동 인식은 화면 기록 권한으로 보이는 창의 글줄, 버튼, 카드 위치를 이 Mac에서 찾습니다. 아래에서 끈 앱은 제외합니다. 화면이나 글자 내용을 저장하거나 전송하지 않습니다.")
+                        Text("화면 기록 권한으로 보이는 창의 글줄, 버튼, 카드 위치를 이 Mac에서 찾습니다. 아래에서 끈 앱은 제외합니다. 화면이나 글자 내용을 저장하거나 전송하지 않습니다.")
                             .caption().fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("‘창에서 자리 찾기’는 자동 인식 중에는 앞쪽 창을, 꺼져 있으면 직접 고른 창을 최대 두 번 분석합니다. Codex CLI를 직접 선택하면 후보 정보만 전송합니다.")
+                    Text("‘글자를 가리지 않는 자리 찾기’는 위 스위치가 켜져 있으면 앞쪽 창을, 꺼져 있으면 직접 고른 창을 최대 두 번 분석합니다. Codex CLI를 직접 선택하면 후보 정보만 전송합니다.")
                         .caption().fixedSize(horizontal: false, vertical: true)
                 }
                 if observance.readGeometry || observance.rules.contains(where: { $0.usesSites && !$0.excluded }) {
@@ -50,12 +60,18 @@ struct PrivacyPane: View {
                     }
                 }
             } footer: {
-                Text("허용하지 않아도 목표와 타이머, 직접 적은 활동으로 자랍니다.")
-                    .caption().frame(maxWidth: .infinity, alignment: .leading)
+                if Feature.journal {
+                    Text("허용하지 않아도 목표와 타이머, 직접 적은 활동으로 자랍니다.")
+                        .caption().frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             Section {
                 if observance.rules.isEmpty {
-                    Text("허용한 앱이 없습니다. Safari나 Chrome을 추가하면 등록한 사이트만 분류할 수도 있습니다.")
+                    Text(
+                        Feature.journal
+                            ? "허용한 앱이 없습니다. Safari나 Chrome을 추가하면 등록한 사이트만 분류할 수도 있습니다."
+                            : "허용한 앱이 없습니다. 여기에 추가한 앱만 손쉬운 사용으로 위치를 읽습니다. 장난 모드는 이 목록과 상관없이 스크롤 막대를 찾습니다."
+                    )
                         .hint().fixedSize(horizontal: false, vertical: true)
                 } else {
                     ForEach(observance.rules) { item in
@@ -96,12 +112,18 @@ struct PrivacyPane: View {
                     .controlSize(.small)
                 }
             } footer: {
-                Text("스위치를 끄면 그 앱의 시간 기록과 위치 읽기가 모두 중지됩니다. 지난 기록은 ‘활동’에서 따로 삭제할 수 있습니다.")
+                Text(
+                    Feature.journal
+                        ? "스위치를 끄면 그 앱의 시간 기록과 위치 읽기가 모두 중지됩니다. 지난 기록은 ‘활동’에서 따로 삭제할 수 있습니다."
+                        : "스위치를 끄면 그 앱은 위치 읽기와 화면 인식에서 모두 빠집니다."
+                )
                     .caption().frame(maxWidth: .infinity, alignment: .leading)
             }
-            if observance.recordTime || observance.readGeometry {
+            if (Feature.journal && observance.recordTime) || observance.readGeometry || model.hasBoxes
+                || observance.paused
+            {
                 Section {
-                    Toggle("모든 감지 일시 정지", isOn: toggle(\Monitoring.paused))
+                    Toggle("화면 인식 일시 정지", isOn: toggle(\Monitoring.paused))
                 }
             }
         }
@@ -162,7 +184,7 @@ struct RuleEditor: View {
     var body: some View {
         SheetFrame(title: draft.name, width: 460) {
             Text(draft.id).caption().lineLimit(1).textSelection(.enabled).padding(.top, -10)
-            if draft.supportsSites {
+            if Feature.journal, draft.supportsSites {
                 Picker(
                     "기록 범위",
                     selection: Binding(
@@ -178,7 +200,9 @@ struct RuleEditor: View {
                 }
                 .pickerStyle(.segmented).labelsHidden()
             }
-            if siteMode {
+            if !Feature.journal {
+                EmptyView()
+            } else if siteMode {
                 siteList
             } else {
                 Form {
@@ -188,7 +212,7 @@ struct RuleEditor: View {
                     }
                 }
             }
-            if draft.category != nil || siteMode {
+            if Feature.journal, draft.category != nil || siteMode {
                 Toggle(
                     "입력 없이 보는 시간도 포함",
                     isOn: Binding(get: { draft.includeIdle == true }, set: { draft.includeIdle = $0 }))
@@ -196,7 +220,7 @@ struct RuleEditor: View {
                     .caption().fixedSize(horizontal: false, vertical: true).padding(.top, -8)
             }
             Toggle("윈도우·상자·버튼 위치 읽기 허용", isOn: $draft.useGeometry)
-            Text("벽면 시점이고 전체 위치 읽기도 켜져 있어야 합니다. 위치만 허용하면 사용 시간이나 주소는 읽지 않습니다.")
+            Text("옆에서 보는 방향이고 ‘윈도우와 상자 위치 읽기’도 켜져 있어야 합니다. 위치만 허용하면 사용 시간이나 주소는 읽지 않습니다.")
                 .caption().fixedSize(horizontal: false, vertical: true).padding(.top, -8)
         } actions: {
             Spacer()

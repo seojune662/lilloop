@@ -50,10 +50,11 @@ package struct LocalStore: Sendable {
             }),
             (0...1_440).contains(game.monitoring.allowanceMinutes),
             (0...100).contains(game.companion.clock.base),
-            (60...300).contains(game.preferences.size),
+            Preferences.readableSizes.contains(game.preferences.size),
             game.activities.allSatisfy({ (0...86_400).contains($0.seconds) })
         else { throw Failure.invalid }
         if let scene = game.scene { guard scene.isValid, !scene.isEmpty else { throw Failure.invalid } }
+        if let have = game.collection { guard !have.isEmpty, Set(have).count == have.count else { throw Failure.invalid } }
         if let photos = game.portraits {
             guard Set(photos.fileIDs).count == photos.fileIDs.count else { throw Failure.invalid }
         }

@@ -42,6 +42,66 @@ extension Coordinator {
 
         let panel = director.panel
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("--check-play") {
+            await LinePlayCheck.run(model: model, director: director)
+            return
+        }
+        if args.contains("--portraits") {
+            try! CastGallery.draw(to: root.appendingPathComponent("Portraits.png"))
+            return
+        }
+        if args.contains("--tricks") {
+            try! LinePlayFilm.tricks(to: root.appendingPathComponent("Tricks.png"))
+            return
+        }
+        if args.contains("--uniforms") {
+            try! LinePlayFilm.uniforms(to: root.appendingPathComponent("Uniforms.png"))
+            return
+        }
+        if args.contains("--cast-film") {
+            try! CastGallery.record(to: root.appendingPathComponent("CastInMotion-\(UUID().uuidString).mp4"))
+            return
+        }
+        if args.contains("--line-play") {
+            try! LinePlayFilm.record(to: root.appendingPathComponent("LinePlay-\(UUID().uuidString).mp4"))
+            return
+        }
+        if args.contains("--showcase") {
+            model.begin(name: "솔", with: .tabby, look: .first, at: model.now)
+            model.showTip = false
+            for actor in [DesktopActor.football, .soccer, .silk, .jet] {
+                let key = actor.rawValue
+                model.acquire(actor)
+                model.use(actor)
+                model.message = nil
+                if actor.playsBall {
+                    var kit = SportsKit()
+                    kit.teamID = actor == .football ? "nfl-buf" : "soccer-kor"
+                    kit.tone = actor == .football ? .deep : .warm
+                    kit.number = actor == .football ? 17 : 7
+                    kit.hair = actor == .football ? .cropped : .tied
+                    let edit = UniformEditor(actor: actor, kit: kit) { _ in }
+                    let pane = NSPanel(
+                        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+                    let hosting = NSHostingView(rootView: edit.environment(\.locale, Locale(identifier: "ko_KR")))
+                    pane.contentView = hosting
+                    pane.setContentSize(hosting.fittingSize)
+                    pane.showForInspection()
+                    await save(pane, "kit-" + key, wait: 1.4)
+                    pane.orderOut(nil)
+                    model.update { $0.preferences.dress(actor, in: kit) }
+                    precondition(model.prefs.uniform(for: actor) == kit)
+                }
+                window.setContentSize(CGSize(width: 920, height: 640))
+                model.page = .home
+                await save(window, "home-" + key)
+                model.page = .store
+                await save(window, "store-" + key, wait: 0.7)
+                window.setContentSize(window.contentMinSize)
+                await save(window, "compact-" + key, wait: 0.72)
+            }
+            return
+        }
         if let at = args.firstIndex(of: "--motion") {
             try! MotionSheet.render(to: root.appendingPathComponent("MotionSheets"), names: Array(args[(at + 1)...]))
             return
@@ -55,44 +115,17 @@ extension Coordinator {
         precondition(model.setup == .firstMeeting && !panel.isVisible && !model.privacy.recordTime)
         model.tick(at: model.now.addingTimeInterval(20 * 86400), force: true)
         precondition(model.game == initial)
-        if args.contains("--setup")
-            || !(args.contains("--clip") || args.contains("--story") || args.contains("--quick")
-                || args.contains("--interaction") || args.contains("--play") || args.contains("--life") || args.contains("--parkour"))
-        {
+        // 사용자 결정(2026-12-18): 기본은 이름만 적는 첫 화면에서 시작하는 새 구성이다.
+        // 목표와 활동 기록을 지나는 예전 순서는 이름을 붙여 부를 때만 돈다.
+        let tours = [
+            "--setup", "--clip", "--story", "--quick", "--interaction", "--play", "--life", "--parkour", "--journal",
+        ]
+        if !tours.contains(where: args.contains) {
+            await inspectBasics(window) { await save($0, $1, wait: $2) }
+            return
+        }
+        if args.contains("--setup") {
             await save(window, "first-meeting")
-            let normal = window.frame.size
-            print("Current window size", normal, "minimum", window.contentMinSize)
-            window.setContentSize(window.contentMinSize)
-            await save(window, "first-small", wait: 0.17)
-            window.setContentSize(normal)
-            for item in [1, 2, 3, 4] {
-                let step = min(2, item)
-                var game = initial
-                game.companion.name = "Sol"
-                game.preferences.desktop.view = item == 4 ? .wall : .floor
-                if item == 2 { game.preferences.desktop.floorEdgeOnly = false }
-                let look: Look = .fifth
-                game.companion.identity = CharacterIdentity(
-                    look: look, roots: ["라틴아메리카계", "유럽계", "브라질계"], features: .preset(look))
-                let content = FirstMeeting(
-                    mode: .firstMeeting, game: game, now: model.now, step: step, preview: step == 2 ? .adult : .baby,
-                    family: item == 3 ? .birth : nil
-                )
-                .environment(model).environment(\.locale, Locale(identifier: "ko_KR")).preferredColorScheme(.light)
-                let surface = NSHostingView(rootView: content)
-                surface.safeAreaRegions = []
-                surface.sizingOptions = []
-                let sample = NSWindow(
-                    contentRect: NSRect(origin: window.frame.origin, size: normal),
-                    styleMask: [.borderless], backing: .buffered, defer: false)
-                sample.contentView = surface
-                sample.showForInspection()
-                let name = ["appearance", "paces", "family-preview", "wall"][item - 1]
-                await save(sample, name)
-                sample.setContentSize(window.contentMinSize)
-                await save(sample, name + "-small", wait: 0.16)
-                sample.orderOut(nil)
-            }
             precondition(model.game == initial && !panel.isVisible)
             for snapshots in [false, true] {
                 let photoSheet = NSWindow(
@@ -129,7 +162,7 @@ extension Coordinator {
         precondition(panel.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]))
         precondition(!model.privacy.recordTime && !model.privacy.readGeometry)
         if args.contains("--parkour") {
-            model.page = .playground
+            model.page = .store
             model.space(\.character, .football)
             await save(panel, "football")
             model.space(\.character, .tabby)
@@ -358,6 +391,18 @@ extension Coordinator {
         previous.companion.identity = migratedID
         let verified = try store.load(now: instant)
         precondition(verified == previous && migrated.setup == nil)
+        // The first screen an earlier save sees asks for nothing but its name.
+        var earlier = Game(now: before)
+        earlier.saveGoal(Goal(title: "마음 챙기기", habit: .rest, created: Day(before)))
+        earlier.preferences.desktop.character = .football
+        try store.save(earlier)
+        let returning = Model(game: try store.load(now: instant), now: instant, store: store, setup: .previousVersion)
+        returning.begin(name: "Sol", with: .tabby, look: .ninth, at: instant)
+        precondition(returning.setup == .previousVersion && returning.actor == .football)
+        returning.resume(name: "다래", at: instant)
+        let resumed = try store.load(now: instant)
+        precondition(returning.setup == nil && resumed == returning.game && resumed.isSetUp)
+        precondition(resumed.companion.name == "다래" && resumed.actor == .football && resumed.goals == earlier.goals)
         print("Verified setup, profile storage, photo restoration, cancellation and upgrade")
     }
 
@@ -468,6 +513,186 @@ extension Coordinator {
         try! frames.fileHandleForWriting.close()
         pipe.waitUntilExit()
         precondition(pipe.terminationStatus == 0 && window.attachedSheet == nil)
+    }
+}
+extension Coordinator {
+    /// The app as it starts now: a name, one of two free characters, the
+    /// store, what each character can be asked to do, and growing up as a
+    /// switch. Everything is checked on the in-memory game.
+    fileprivate func inspectBasics(_ window: NSWindow, save: (NSWindow, String, Double) async -> Void) async {
+        guard let model, let director else { return }
+        func check(_ ok: Bool, _ what: String) {
+            if !ok { fatalError("Basics: \(what)") }
+        }
+        let panel = director.panel
+        let normal = window.frame.size
+        await save(window, "first-meeting", 0.35)
+        window.setContentSize(window.contentMinSize)
+        await save(window, "first-small", 0.17)
+        window.setContentSize(normal)
+
+        // Before there is a character, nothing that is left open changes the game.
+        let untouched = model.game
+        model.resize(to: 60)
+        model.use(.original)
+        model.setRoaming(false)
+        check(model.game == untouched && model.setup == .firstMeeting, "the first screen changes nothing")
+
+        // Nothing but a name is asked for. The cat is the default.
+        model.begin(name: "  ", with: .tabby, look: .first)
+        check(model.setup == .firstMeeting, "an empty name does not start")
+        model.begin(name: "서준", with: .corgi, look: .first)
+        check(model.setup == .firstMeeting, "only the two free characters start")
+        let born = model.now
+        model.begin(name: "서준", with: .tabby, look: .first, at: born)
+        check(model.setup == nil && model.name == "서준" && model.actor == .tabby, "starts with the cat")
+        check(model.owned == [.tabby] && !model.grows && model.space.view == .wall, "one character, not growing")
+        check(panel.isVisible && model.page == .home, "the character is on the desktop")
+        model.tick(at: born.addingTimeInterval(400 * 86_400), force: true)
+        check(model.stage == .baby && model.kind == "치즈 고양이", "time alone changes nothing")
+        check(!model.privacy.recordTime && !model.hasBoxes, "nothing is read without being asked")
+        model.showTip = false
+        model.message = nil
+        await save(window, "home-cat", 0.5)
+        await save(panel, "friend-cat", 0.35)
+        window.setContentSize(window.contentMinSize)
+        await save(window, "home-small", 0.25)
+        window.setContentSize(normal)
+
+        // The store: free to get while nothing has a price.
+        model.page = .store
+        await save(window, "store", 1.2)
+        model.use(.football)
+        check(model.actor == .tabby, "a character that is not owned cannot be used")
+        model.acquire(.football)
+        model.use(.football)
+        check(model.owned == [.tabby, .football] && model.actor == .football, "got and in use")
+        model.message = nil
+        model.page = .home
+        await save(window, "home-football", 0.5)
+        for actor in DesktopActor.allCases {
+            let titles = actor.actions(stage: .baby).map(\.title)
+            check(titles.count == 3 && Set(titles).count == 3, "three different actions for \(actor)")
+            print("Actions", actor.title, titles.joined(separator: " / "))
+        }
+        check(DesktopActor.football.actions().first?.title != DesktopActor.tabby.actions().first?.title, "own words")
+
+        // The character's own menu, as text.
+        func outline(_ menu: NSMenu, _ indent: String = "") {
+            for item in menu.items {
+                if item.isSeparatorItem { print(indent + "────"); continue }
+                let mark = item.view != nil ? "[크기 슬라이더]" : (item.state == .on ? "✓ " : "  ") + item.title
+                let kind = item.isSectionHeader ? " (머리말)" : (item.isEnabled ? "" : " (꺼짐)")
+                print(indent + mark + kind)
+                if let sub = item.submenu { outline(sub, indent + "      ") }
+            }
+        }
+        let menu = NSMenu()
+        director.populate(menu)
+        print("— 캐릭터 메뉴 —")
+        outline(menu)
+        check(menu.items.contains { $0.title == "돌아다니기" }, "roaming is one switch")
+        check(!menu.items.contains { $0.title.contains("쓰다듬기") }, "a player is not stroked")
+        let whole = NSMenu()
+        director.populate(whole, full: true)
+        print("— 메뉴 막대의 캐릭터 메뉴 —")
+        outline(whole)
+
+        // Roaming is a switch that turns free play on and off.
+        model.setRoaming(true)
+        check(model.roams && director.free != nil, "roaming starts free play")
+        for action in model.actions { model.perform(action) }
+        check(model.reaction != nil && director.free != nil, "actions are answered while roaming")
+        model.setRoaming(false)
+        check(!model.roams, "roaming stops")
+        // The switch is about roaming. The camera and click-through are other switches.
+        model.space(\.view, .floor)
+        model.space(\.draggable, false)
+        model.setRoaming(true)
+        check(model.roams && model.space.view == .floor && !model.space.draggable, "the switch changes roaming only")
+        check(!model.explores && !model.followsPointer, "following the pointer needs footholds")
+        model.space(\.draggable, true)
+        model.space(\.view, .wall)
+        model.setRoaming(false)
+        model.hold()
+
+        // The baby: a look to change, and growing up only when asked.
+        model.acquire(.original)
+        model.use(.original)
+        check(model.actor == .original && model.kind == "아기" && !model.speaks, "the baby, not growing")
+        model.message = nil
+        await save(window, "home-baby", 0.5)
+        model.page = .store
+        await save(window, "store-baby", 1.2)
+        model.page = .home
+        model.editIdentity()
+        check(model.setup == .edit && !panel.isVisible, "the editor replaces the window")
+        await save(window, "look-editor", 0.5)
+        window.setContentSize(window.contentMinSize)
+        await save(window, "look-editor-small", 0.25)
+        window.setContentSize(normal)
+        let before = model.game
+        model.cancelEditing()
+        check(model.game == before && model.setup == nil, "cancel changes nothing")
+        model.editIdentity()
+        let look = Look.fifth
+        model.finishLook(
+            CharacterIdentity(look: look, features: .preset(look)), pictures: model.photos, growing: true,
+            pace: .quick, at: model.now)
+        check(model.setup == nil && model.grows && model.look == look && model.stage == .baby, "growing from now")
+        let started = model.now
+        model.tick(at: started.addingTimeInterval(7 * 3600), force: true)
+        check(model.stage == .child && model.speaks, "seven hours at a year an hour")
+        check(model.actions.contains { $0.effect == .talk }, "someone old enough can be spoken to")
+        // Its age is the baby's own. Another character stays the size it was given.
+        check(director.height > CGFloat(model.prefs.size), "the baby has grown taller")
+        model.use(.football)
+        check(director.height == CGFloat(model.prefs.size), "another character keeps its size")
+        check(model.game.offersGrowth, "growing can still be switched off from the window")
+        model.use(.original)
+        model.message = nil
+        await save(window, "home-growing", 0.5)
+        model.editIdentity()
+        await save(window, "look-editor-growing", 0.5)
+        model.cancelEditing()
+        model.setGrowing(false, at: model.now)
+        let age = model.person.clock.age(model.now)
+        model.tick(at: model.now.addingTimeInterval(90 * 3600), force: true)
+        check(model.person.clock.age(model.now) == age && model.stage == .child, "switched off, the age stays")
+        model.setGrowing(true, at: model.now)
+        model.tick(at: model.now.addingTimeInterval(3600), force: true)
+        check(abs(model.person.clock.age(model.now) - age - 1) < 1e-6, "switched on, it continues from there")
+        model.editIdentity()
+        model.finishLook(
+            model.person.identity!, pictures: model.photos, growing: false, pace: .seasons, startOver: true,
+            at: model.now)
+        check(model.stage == .baby && !model.grows && model.person.memories.count == 1, "a baby again")
+        model.message = nil
+
+        // The menu bar panel and the settings, which now have three panes.
+        let status = NSWindow(
+            contentViewController: NSHostingController(
+                rootView: StatusPanel(open: { _ in }, settings: {}, quit: {})
+                    .environment(model).environment(\.locale, Locale(identifier: "ko_KR"))))
+        status.styleMask = [.borderless]
+        status.showForInspection()
+        await save(status, "status-panel", 0.5)
+        status.orderOut(nil)
+        for pane in SettingsPane.shown {
+            showSettings(pane)
+            await save(preferences!, "settings-\(pane)", 0.5)
+        }
+        check(SettingsPane.shown.count == 3 && Page.shown == [.home, .store], "what the app offers for now")
+        preferences?.orderOut(nil)
+        window.appearance = NSAppearance(named: .darkAqua)
+        model.use(.football)
+        model.setRoaming(true)
+        await save(window, "home-dark", 0.5)
+        model.page = .store
+        await save(window, "store-dark", 1.2)
+        window.setContentSize(window.contentMinSize)
+        await save(window, "store-small", 0.4)
+        print("Verified first run, store, per-character actions, menus and optional growth")
     }
 }
 #endif

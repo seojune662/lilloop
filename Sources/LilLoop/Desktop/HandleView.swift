@@ -14,19 +14,49 @@ extension NSEvent {
 @MainActor final class HandleView: NSView {
     weak var surface: CompanionPanel?
     var down = false
+    private(set) var aimFrom: CGPoint?
+    private(set) var aimTarget: CGPoint?
+    private(set) var trajectory: [CGPoint] = []
+    func cancelAim() {
+        guard aimFrom != nil else { return }
+        aimFrom = nil
+        aimTarget = nil
+        trajectory.removeAll()
+        down = false
+        NSCursor.arrow.set()
+    }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
         guard let surface, surface.permitsDrag else { return }
         down = true
+        if event.modifierFlags.contains(.option), surface.canAim?() == true {
+            aimFrom = event.loopScreenPoint
+            NSCursor.crosshair.set()
+            return
+        }
         surface.onGrab?(event.loopScreenPoint)
     }
     override func mouseDragged(with event: NSEvent) {
-        if down { surface?.onCarry?(event.loopScreenPoint) }
+        guard down else { return }
+        let p = event.loopScreenPoint
+        if let aimFrom {
+            if let aimTarget, hypot(p.x - aimTarget.x, p.y - aimTarget.y) < 1.25 { return }
+            aimTarget = hypot(p.x - aimFrom.x, p.y - aimFrom.y) > 5 ? p : nil
+            trajectory = aimTarget.flatMap { surface?.throwPath?($0) } ?? []
+            NSCursor.crosshair.set()
+        } else { surface?.onCarry?(p) }
     }
     override func mouseUp(with event: NSEvent) {
         guard down else { return }
         down = false
-        surface?.onRelease?(event.loopScreenPoint, event.clickCount)
+        if let aimFrom {
+            let point = event.loopScreenPoint
+            let moved = hypot(point.x - aimFrom.x, point.y - aimFrom.y) > 5
+            cancelAim()
+            surface?.onToss?(moved ? point : nil)
+        } else {
+            surface?.onRelease?(event.loopScreenPoint, event.clickCount)
+        }
         surface?.refreshInput()
     }
     override func rightMouseDown(with event: NSEvent) {

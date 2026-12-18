@@ -67,10 +67,10 @@ package struct Companion: Codable, Equatable, Sendable, Identifiable {
     // completions made before the handover on the very same calendar day.
     package var previousChecks: Set<UUID>?
 
-    package init(name: String = "루미", now: Date, pace: Pace = .seasons) {
+    package init(name: String = "루미", now: Date, pace: Pace = .seasons, growing: Bool = true) {
         self.name = name
         metAt = now
-        clock = LifeClock(start: now, pace: pace)
+        clock = LifeClock(start: now, pace: pace, growing: growing)
         memories = [Memory(date: now, kind: .birthday(.baby))]
     }
 
@@ -106,5 +106,17 @@ package struct Companion: Codable, Equatable, Sendable, Identifiable {
     package mutating func changePace(_ pace: Pace, at now: Date) {
         advance(to: now)
         clock.change(pace, at: now)
+    }
+
+    /// Milestones reached so far are recorded before the clock stops.
+    package mutating func setGrowing(_ on: Bool, at now: Date) {
+        advance(to: now)
+        clock.setGrowing(on, at: now)
+    }
+
+    /// A baby again. Birthdays and family days of the life so far go with it.
+    package mutating func startOver(at now: Date) {
+        clock.restart(at: now)
+        memories = [Memory(date: now, kind: .birthday(.baby))]
     }
 }

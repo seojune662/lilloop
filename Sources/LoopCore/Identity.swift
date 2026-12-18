@@ -111,14 +111,62 @@ package struct ProfileDraft: Equatable, Sendable {
 }
 
 package extension Game {
+    /// 사용자 결정(2026-12-18): 처음에는 이름만 적는다. 고양이와 아기 중 하나로 시작하고,
+    /// 성장은 원하는 사람이 나중에 켠다. A save that was already played keeps its
+    /// age, its clock and everything it had.
+    mutating func begin(name: String, with starter: DesktopActor, look: Look, at now: Date, firstLaunch: Bool) {
+        let clean = String(CharacterIdentity.clean(name).prefix(10))
+        guard !clean.isEmpty, DesktopActor.starters.contains(starter) else { return }
+        // Nobody has lived here yet. A size or a switch moved while the first
+        // screen was up is a setting, not a life to carry on.
+        let fresh = firstLaunch && isUnlived
+        let kept = fresh ? [] : owned
+        configure(completed(look), name: clean, pace: companion.clock.pace, at: now, firstLaunch: firstLaunch)
+        if fresh {
+            companion.clock = LifeClock(start: now, pace: .seasons, growing: false)
+            preferences.desktop.view = .wall
+        }
+        collection = DesktopActor.allCases.filter { $0 == starter || kept.contains($0) }
+        preferences.desktop.character = starter
+    }
+
+    /// An earlier save goes on as it was. Only the name can be corrected on
+    /// the way in: the character it wore, its look, its age, its clock and
+    /// every record stay, and a look from before the miniature is completed
+    /// so that this is asked once.
+    mutating func resume(name: String) {
+        let clean = String(CharacterIdentity.clean(name).prefix(10))
+        guard !clean.isEmpty else { return }
+        companion.name = clean
+        companion.identity = completed(.classic)
+    }
+
+    /// Whether the character has been met. Until then the window opens on
+    /// the first screen.
+    var isSetUp: Bool { companion.identity?.features != nil }
+
+    /// The look this save has, with what later versions added to it. A save
+    /// with no look at all gets `fallback`.
+    private func completed(_ fallback: Look) -> CharacterIdentity {
+        guard let old = companion.identity else {
+            return CharacterIdentity(look: fallback, features: .preset(fallback))
+        }
+        return CharacterIdentity(look: old.look, roots: old.roots, features: old.features ?? .preset(old.look))
+    }
+
+    /// No look was chosen and nothing was recorded: there is no life here
+    /// whose age, days or goals would have to be kept.
+    var isUnlived: Bool {
+        companion.identity == nil && ancestors.isEmpty && goals.isEmpty && activities.isEmpty && care.isEmpty
+            && timer == nil && companion.memories.count == 1
+    }
+
     /// Reopening a previous install must preserve every milestone, day and goal.
     /// Only a fresh, not-yet-saved character starts its clock on confirmation.
     mutating func configure(_ identity: CharacterIdentity, name: String, pace: Pace, at now: Date, firstLaunch: Bool) {
         let clean = String(CharacterIdentity.clean(name).prefix(10))
         guard !clean.isEmpty else { return }
-        if firstLaunch && companion.identity == nil && ancestors.isEmpty && goals.isEmpty && activities.isEmpty
-            && care.isEmpty && timer == nil && companion.memories.count == 1
-        {
+        if firstLaunch && isUnlived {
             companion = Companion(name: clean, now: now, pace: pace)
         } else {
             companion.name = clean

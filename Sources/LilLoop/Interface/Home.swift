@@ -12,23 +12,21 @@ struct Home: View {
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 10) {
                     CompanionScene()
-                    HStack(spacing: 8) {
-                        action("쓰다듬기", "hand.tap") { model.react(.cuddle) }
-                        action("놀기", "figure.play") { model.react(.play) }
-                        if model.stage == .baby {
-                            action("부르기", "hand.wave") { model.react(.hello) }
-                        } else {
-                            action("말 걸기", "text.bubble") { model.sheet = .talk }
-                        }
-                    }
-                    .labelStyle(TitleWithIcon(icon: scene >= 280))
+                    ActionButtons()
+                    HStack {
+                        TrickMenu(actor: model.actor)
+                        if model.actor.playsBall { UniformButton(actor: model.actor) }
+                    }.controlSize(.small)
                 }
                 .frame(width: scene)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if model.showTip { BackgroundTip() }
-                        CompanionSummary()
-                        HomeGoals()
+                        if Feature.journal { CompanionSummary() } else { CharacterTitle() }
+                        if model.game.offersGrowth { LookCard() }
+                        DesktopCard()
+                        CollectionCard()
+                        if Feature.journal { HomeGoals() }
                     }
                     .padding(.trailing, 2)
                 }
@@ -38,30 +36,192 @@ struct Home: View {
         }
         .padding(20)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    model.addGoal()
-                } label: {
-                    Label("새 목표", systemImage: "plus")
-                }.help("새 목표")
+            if Feature.journal {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        model.addGoal()
+                    } label: {
+                        Label("새 목표", systemImage: "plus")
+                    }.help("새 목표")
+                }
             }
         }
     }
-    private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Label(title, systemImage: symbol).lineLimit(1).frame(maxWidth: .infinity)
+}
+
+/// 사용자 결정(2026-12-18): 할 수 있는 일은 캐릭터마다 다르다. 고양이는 쓰다듬고,
+/// 선수는 어깨를 부딪친다. The symbols go when the three do not fit.
+struct ActionButtons: View {
+    @Environment(Model.self) private var model
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(icons: true)
+            row(icons: false)
         }
-        .buttonStyle(.bordered)
+    }
+    private func row(icons: Bool) -> some View {
+        HStack(spacing: 8) {
+            ForEach(model.actions) { action in
+                Button {
+                    model.perform(action)
+                } label: {
+                    Label(action.title, systemImage: action.symbol).lineLimit(1).fixedSize()
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .labelStyle(TitleWithIcon(icon: icons))
     }
 }
 
-/// Three buttons share the scene's width; drop the symbols when it is narrow.
 private struct TitleWithIcon: LabelStyle {
     let icon: Bool
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 5) {
             if icon { configuration.icon }
             configuration.title
+        }
+    }
+}
+
+/// The name, and what kind of character it is.
+private struct CharacterTitle: View {
+    @Environment(Model.self) private var model
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(model.name).font(.title.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                IconButton("pencil", "이름 변경") { model.sheet = .rename }
+                Spacer(minLength: 4)
+            }
+            Text(model.kind).hint().lineLimit(1)
+        }
+    }
+}
+
+/// Only the baby has a look to change, and only the baby can grow up. While
+/// its clock runs the switch stays within reach under any character.
+private struct LookCard: View {
+    @Environment(Model.self) private var model
+    var body: some View {
+        let baby = model.actor == .original
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(baby ? "모습과 성장" : "아기의 성장").font(.headline)
+                Text(status).caption().fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button(baby ? "모습 바꾸기…" : "아기 모습과 성장…") { model.editIdentity() }
+        }
+        .card()
+    }
+    private var status: String {
+        guard model.grows else { return "성장은 꺼져 있습니다. 지금 모습 그대로 지냅니다." }
+        guard model.actor == .original else {
+            return "아기가 성장 중입니다. 지금 캐릭터의 크기는 달라지지 않으며, 성장은 여기서 끌 수 있습니다."
+        }
+        if let next = model.person.clock.comingUp(model.now) {
+            return "성장 중 · \(next.title)까지 약 \(Format.until(next.date, now: model.now))"
+        }
+        return "성장 중"
+    }
+}
+
+/// How it behaves on the desktop. Each line is a switch; the same switches
+/// are in the menu bar and in the character's own menu.
+private struct DesktopCard: View {
+    @Environment(Model.self) private var model
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle("데스크톱")
+            VStack(alignment: .leading, spacing: 9) {
+                BehaviorSwitches()
+                Divider()
+                HStack {
+                    Text("크기")
+                    Spacer()
+                    SizeSlider(width: 150).controlSize(.small)
+                }
+            }
+            .card()
+        }
+    }
+}
+
+/// The modes, as switches. Used by the window and the menu bar panel.
+struct BehaviorSwitches: View {
+    @Environment(Model.self) private var model
+    var compact = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 7 : 9) {
+            line(
+                "화면에 표시", nil,
+                Binding(get: { model.prefs.showCompanion }, set: { model.set(\Preferences.showCompanion, $0) }))
+            line(
+                "돌아다니기", model.roamingNote ?? (compact ? nil : "끄면 놓아 둔 자리에 머뭅니다."),
+                Binding(get: { model.roams }, set: { model.setRoaming($0) })
+            )
+            .disabled(model.roamingNote != nil)
+            line(
+                "커서 따라오기", compact ? nil : "끄면 화면 전체에서 갈 곳을 스스로 고릅니다.",
+                Binding(get: { model.followsPointer }, set: { model.space(\.followsCursor, $0) })
+            )
+            .disabled(!model.explores)
+            line(
+                "장난 모드",
+                model.mischiefNote ?? (compact ? nil : "옆에 있는 스크롤 막대를 잡아당겨 실제로 스크롤합니다. 누르거나 선택하지는 않습니다."),
+                Binding(get: { model.space.meddles }, set: { model.space(\.meddles, $0) })
+            )
+            if model.space.meddles, !model.trusted, let ask = model.requestTrust {
+                Button("손쉬운 사용 설정 열기…", action: ask).controlSize(.small)
+            }
+            if model.onBoxes != nil {
+                line(
+                    "창 안의 글자와 버튼도 밟기", model.recognitionNote,
+                    Binding(get: { model.hasBoxes }, set: { on in if on != model.hasBoxes { model.onBoxes?() } })
+                )
+                .disabled(!model.hasBoxes && (model.privacy.paused || model.windowStudyStatus != nil))
+                if model.hasBoxes, model.needsRecording, let open = model.onBoxDetails {
+                    Button("화면 기록 설정 열기…", action: open).controlSize(.small)
+                }
+            }
+        }
+    }
+    private func line(_ title: String, _ note: String?, _ value: Binding<Bool>) -> some View {
+        Toggle(isOn: value) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                if let note { Text(note).caption().fixedSize(horizontal: false, vertical: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch).controlSize(.small)
+    }
+}
+
+/// The characters the player has. One click puts another on the desktop.
+private struct CollectionCard: View {
+    @Environment(Model.self) private var model
+    private let columns = [GridItem(.adaptive(minimum: 76, maximum: 96), spacing: 7)]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(title: "내 캐릭터") {
+                Button("스토어") { model.page = .store }.buttonStyle(.link).font(.callout)
+            }
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                ForEach(model.owned) { choice in
+                    Button {
+                        model.use(choice)
+                    } label: {
+                        ActorTile(actor: choice, selected: model.actor == choice, title: model.title(of: choice))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(model.title(of: choice))
+                    .accessibilityAddTraits(model.actor == choice ? .isSelected : [])
+                    .help("\(model.title(of: choice)) 사용")
+                }
+            }
         }
     }
 }
@@ -77,7 +237,7 @@ private struct CompanionScene: View {
     private var canMove: Bool { model.prefs.showCompanion && model.space.draggable }
 
     private func cuddle() {
-        model.react(.cuddle)
+        if let first = model.actions.first(where: { $0.effect != .talk }) { model.perform(first) }
         if !reduced {
             withAnimation(.spring(duration: 0.25)) { tapped = true }
             withAnimation(.spring(duration: 0.48).delay(0.2)) { tapped = false }
@@ -93,7 +253,7 @@ private struct CompanionScene: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            let baby = model.stage == .baby
+            let baby = model.stage == .baby && model.actor == .original
             let creature = min(h * (baby ? 0.54 : 0.66), w * 0.84)
             let floor = h * 0.9
             let visitor = model.reaction?.visitor
@@ -116,7 +276,7 @@ private struct CompanionScene: View {
                 Button(action: cuddle) {
                     let hero = model.space.character
                     let pose = PortraitPose(model.stage, .wall, model.reaction == nil ? .still : .delighted)
-                    let miniature = Studio.shared.draw(pose, actor: hero, pixels: 512)
+                    let miniature = Studio.shared.draw(pose, actor: hero, pixels: 512, kit: model.prefs.uniform(for: hero))
                     Photo(face, personal: miniature?.image ?? model.photos.pictures[model.stage]?.image)
                         .frame(width: creature, height: creature, alignment: .bottom)
                         .offset(y: tapped ? -5 : 0)
@@ -126,8 +286,10 @@ private struct CompanionScene: View {
                     if canMove { HomeHandle(model: model, tap: cuddle).accessibilityHidden(true) }
                 }
                 .position(x: center, y: floor - creature / 2)
-                .accessibilityLabel("\(model.name.object) 쓰다듬기")
-                .help(canMove ? "클릭해서 쓰다듬기 · 드래그해서 데스크톱에 놓기" : "쓰다듬기")
+                .accessibilityLabel("\(model.name) · \(model.actions.first?.title ?? "")")
+                .help(
+                    canMove
+                        ? "클릭: \(model.actions.first?.title ?? "") · 드래그: 데스크톱에 놓기" : model.actions.first?.title ?? "")
                 if canMove {
                     Label(model.space.usesPlatforms ? "창이나 박스 위로 끌어 놓기" : "드래그해서 화면에 놓기", systemImage: "hand.draw")
                         .font(.caption)
@@ -135,7 +297,7 @@ private struct CompanionScene: View {
                         .position(x: w / 2, y: h - 15)
                         .allowsHitTesting(false)
                 }
-                if model.stage != .baby, let response = model.reaction {
+                if model.speaks, let response = model.reaction, !response.text.isEmpty {
                     Text(response.text)
                         .font(.callout).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center).lineLimit(2)
@@ -180,7 +342,11 @@ private struct BackgroundTip: View {
             Image(systemName: "menubar.arrow.up.rectangle").font(.title3).foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 3) {
                 Text("이 윈도우는 닫아도 됩니다").font(.headline)
-                Text("LIL LOOP는 메뉴 막대의 ∞에서 계속 실행됩니다. 목표 확인과 완료, 타이머, 새 목표 추가를 거기서 할 수 있습니다.")
+                Text(
+                    Feature.journal
+                        ? "LIL LOOP는 메뉴 막대의 ∞에서 계속 실행됩니다. 목표 확인과 완료, 타이머, 새 목표 추가를 거기서 할 수 있습니다."
+                        : "LIL LOOP는 메뉴 막대의 ∞에서 계속 실행됩니다. 캐릭터를 숨기거나 움직임을 바꾸는 일도 거기서 할 수 있습니다."
+                )
                     .hint().fixedSize(horizontal: false, vertical: true)
                 if Background.packaged {
                     if atLogin {

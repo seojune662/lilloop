@@ -7,7 +7,7 @@ struct Biped: Rigging {
     /// Landmarks on the standing reference, fractions from top left. The
     /// head, chest, shoulder pad, upper/lower limbs and shoe each have
     /// independent local frames. Armor changes widths as well as depth.
-    private struct Study {
+    struct Study {
         var head = xy(0.467, 0.144), hat: Float = 0.171
         var shoulder = xy(0.334, 0.213), elbow = xy(0.28, 0.364), wrist = xy(0.462, 0.505), palm = xy(0.514, 0.548)
         var hip = xy(0.282, 0.467), knee = xy(0.306, 0.693), heel = xy(0.238, 0.918)
@@ -22,6 +22,39 @@ struct Biped: Rigging {
     let actor: DesktopActor
     let age: Stage
     private var s: Study
+    // Convex lower edge of the finished shoes in the ankle plane. The
+    // contact can move all the way from heel to toe during a single step.
+    private var outsole: [UV] = []
+
+    func fitted(to mesh: Skin) -> Biped {
+        var result = self
+        var points = Set<UV>()
+        let left = Float(Bone.footL.rawValue), right = Float(Bone.footR.rawValue)
+        // Use referenced triangles only. Armour may have replaced the
+        // original shoes while building the mesh.
+        for index in mesh.indices {
+            let p = mesh.vertices[Int(index)].point
+            if p.w == left || p.w == right { points.insert(UV(p.x, p.y)) }
+        }
+        var edge = [UV]()
+        for p in points.sorted(by: { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }) {
+            while edge.count > 1 {
+                let last = edge[edge.count - 1]
+                let a = last - edge[edge.count - 2], b = p - last
+                if a.x * b.y > b.x * a.y { break }
+                edge.removeLast()
+            }
+            edge.append(p)
+        }
+        result.outsole = edge
+        return result
+    }
+
+    private func floorHeight(_ pitch: Float) -> Float {
+        let down = UV(-sin(pitch), -cos(pitch))
+        return outsole.reduce(0) { max($0, simd_dot(down, $1)) }
+    }
+
     private var isPlayer: Bool { actor == .football }
     private var dress: Bool { actor == .original && (age == .senior || age == .child) }
     private var hem: Float { age == .child ? 0.687 : age == .senior ? 0.892 : 0.568 }
@@ -81,6 +114,7 @@ struct Biped: Rigging {
             ]
             p.pace = 1.84; p.span = 0.91; p.large = 1.22; p.thigh = 0.071; p.ankle = 0.051
         }
+        Cast.member(actor, stage: .adult, look: .first).tune(&p)
         s = p
     }
 
@@ -117,21 +151,25 @@ struct Biped: Rigging {
         ]
         p.ankle = little ? 0.048 : 0.035
         p.thigh = little ? 0.066 : 0.055
-        p.large = little ? 1.02 : 0.869; p.shoulderSpan = 0.079
+        p.large = little ? 1.02 : 0.869; p.shoulderSpan = age == .child ? 0.101 : little ? 0.099 : 0.108
         p.pace = older || little ? 1.52 : 2.18; p.span = older || little ? 0.84 : 1.02
+        Cast.member(.original, stage: age, look: look).tune(&p)
         s = p
     }
     private var leg: UV { UV(s.knee.y - s.hip.y + 0.006, s.heel.y - s.knee.y + 0.007) }
     private var arm: UV { young ? UV(0.148, 0.149) : UV(0.166, 0.161) }
     private var toe: Float { 1 - s.heel.y }
     func build(_ mesh: inout Skin) {
+        if actor == .original {
+            PortraitRig(age: age, study: s, arm: arm, leg: leg).build(&mesh)
+            return
+        }
         let ratio = mesh[0].ratio
-        let big: Float = actor == .original ? 0.071 : 0.081
-        let left: Float = actor == .original ? 0 : 0.005
+        let left: Float = 0.005
         let head: [Skin.Slice] = [(0.003, left, 1), (s.hat * 0.74, left, 1), (s.hat, s.head.x - 0.20, 0.962)]
         mesh.loft(
-            .head, 0, s.head, 1, head, depth: 0.965, maxDepth: young ? 0.108 : big, face: s.front, rows: 64, sides: 40)
-        let neckScale = actor == .original ? 0.84 * s.large : s.large
+            .head, 0, s.head, 1, head, depth: 0.965, maxDepth: 0.081, face: s.front, rows: 64, sides: 40)
+        let neckScale = s.large
         mesh.shaft(.neck, 0, s.head, s.shoulder, 0.119, 0.046 * neckScale, 0.058 * neckScale, radius: 0.045)
         if isPlayer {
             mesh.loft(
@@ -145,29 +183,25 @@ struct Biped: Rigging {
                     offset: V(x, 0.009 + x * 0.23, 0.051 - 3.45 * x * x), angle: 0.23)
             }
         } else {
-            let start = s.chest[0].0, end = s.chest[s.chest.count - 1].0
-            let fabric =
-                actor == .original ? Skin.Face(1, 0.5, (start + end) * 0.5, 0.645, end - start, fitted: true) : nil
             mesh.loft(
-                .trunk, 0, s.hip, 1, s.chest, depth: actor == .original ? 1.19 : 0.975, maxDepth: s.shoulderSpan * 1.08,
-                face: fabric, rows: 72, sides: 32)
+                .trunk, 0, s.hip, 1, s.chest, depth: 0.975, maxDepth: s.shoulderSpan * 1.08, rows: 72, sides: 32)
         }
         mesh.ovoid(
             .pelvis, isPlayer ? 2 : 0, isPlayer ? xy(0.61, 0.465) : s.hip,
             isPlayer ? xy(0.103, 0.046) : xy(min(0.245, 0.056 / ratio), 0.061),
             V(0.071 * s.large, 0.069, 0.087 * s.large))
-        if dress || actor == .knight || actor == .ninja {
+        if actor == .knight || actor == .ninja {
             mesh.loft(
                 .gear, 0, s.hip, 1, [(s.hip.y - 0.096, 0.196, 0.901), (hem, 0.009, 0.997)],
-                depth: 0.879, rows: dress ? Bone.cloth.count - 1 : 44, bands: dress ? Bone.cloth : nil)
+                depth: 0.879, rows: 44)
         }
         for near in [false, true] {
             let upper: Bone = near ? .armL : .armR, fore: Bone = near ? .elbowL : .elbowR,
                 hand: Bone = near ? .handL : .handR
             let armSize = s.large
             mesh.shaft(
-                upper, 0, s.shoulder, s.elbow, arm.x, (actor == .original ? 0.039 : 0.046) * armSize, 0.034 * armSize,
-                mid: 0.041 * armSize, radius: 0.036 * armSize, depth: 1.02, cap: actor == .original ? 0.68 : 0.91)
+                upper, 0, s.shoulder, s.elbow, arm.x, 0.046 * armSize, 0.034 * armSize,
+                mid: 0.041 * armSize, radius: 0.036 * armSize, depth: 1.02, cap: 0.91)
             if isPlayer {
                 mesh.ovoid(
                     near ? .wristL : .wristR, 0, xy(0.303, 0.196), xy(0.209, 0.042),
@@ -176,7 +210,7 @@ struct Biped: Rigging {
             mesh.shaft(
                 fore, 0, s.elbow, s.wrist, arm.y, 0.035 * armSize, 0.022 * armSize, mid: 0.031 * armSize,
                 radius: 0.032 * armSize)
-            let patch = actor == .original ? xy(0.013 / ratio, 0.021) : xy(0.024 * armSize / ratio, 0.044)
+            let patch = xy(0.024 * armSize / ratio, 0.044)
             mesh.ovoid(
                 hand, 0, s.palm, patch, V(0.027 * armSize, 0.047 * armSize, 0.022 * armSize),
                 offset: V(0, -0.023, 0))
@@ -225,30 +259,40 @@ struct Biped: Rigging {
         let seat = d.sit
         let transfer = seat * (1 - seat) * 4
         let low = d.touch * ease((0.55 - d.aim.y) / 0.49)
-        let standing = 1 - s.hip.y - 0.015 + dip + 0.028 * d.air
-        let pelvisHeight = mixf(standing, 0.074 * s.large, seat) - low * (standing - 0.197)
-        let root = UV(
-            -0.036 * wind - 0.077 * reach + 0.059 * handLoad - seat * 0.039 - low * 0.079,
-            pelvisHeight + 0.004 * d.breath)
-        // Standing still is not holding still: the weight drifts from
-        // one leg to the other and back.
+        // Rest on one of the legs. All contacts still use the same
+        // sole and heel targets. Yield to the authored poses as their
+        // influence rises, including the first step out of a pause.
         let idle = (1 - moving) * (1 - d.air) * (1 - d.grip) * (1 - d.sit)
         let shift = idle * sin(0.47 * d.t + 0.8 * sin(0.21 * d.t))
+        let handle = Float(max(abs(m.ballGesture), m.catching, m.pass?.presence ?? 0))
+        let free = 1 - max(Take(m)?.w ?? 0, sat(handle), sat(wind), sat(Float(m.touch)))
+        let resting = ease(idle) * free
+        let bias: Float = (0.52 + 0.43 * shift) * d.stance
+        let lift: Float = (young ? 0.005 : 0.009) * resting
+        let standing = 1 - s.hip.y - 0.015 + dip + 0.028 * d.air + lift
+        let pelvisHeight = mixf(standing, 0.074 * s.large, seat) - low * (standing - 0.197)
+        let transferWeight = UV(0.014 * bias * resting, lift - 0.0025 * resting * d.breath)
+        let root = UV(
+            -0.036 * wind - 0.077 * reach + 0.059 * handLoad - seat * 0.039 - low * 0.079 + transferWeight.x,
+            pelvisHeight + (0.004 - 0.0025 * resting) * d.breath)
         let sway = (0.13 * power * cos(d.phase - 0.27) * moving + 0.123 * d.wobble) + 0.035 * shift
         let settle = 0.093 * seat + 0.273 * transfer + 0.114 * d.touch + 0.92 * low
         let bend = -0.303 * d.lean - 0.371 * wind - 0.189 * reach - 0.583 * handLoad + 0.021 * d.breath - settle
         let shoulders = root + turned(UV(0.002, s.hip.y - s.shoulder.y), bend)
-        let pivot = shoulders + turned(UV(0.022, s.shoulder.y - s.head.y), bend * 0.88)
+        let settleHead: Float = actor == .soccer || actor == .silk || actor == .jet ? 0.009 : 0
+        let pivot = shoulders + turned(UV(0.022 - settleHead * resting, s.shoulder.y - s.head.y), bend * 0.88)
         let neck = pivot + turned(actor == .original ? UV(-0.015, -0.001) : UV(0.008, -0.017), bend)
         let pitch = bend * 0.46 + d.gaze * 0.222 - d.tired * 0.054 + d.wobble * 0.071
         sk.set(.head, pivot, 0, pitch, turn: -d.yaw, tilt: sway * 0.33)
         sk.length(.neck, neck, shoulders + UV(0, -0.031), 0, 0.119)
         sk.set(
-            .trunk, root, 0, bend + (isPlayer ? 0.183 : 0), turn: sway, tilt: 0.023 * d.wobble,
+            .trunk, root, 0, bend + (isPlayer ? 0.183 - 0.144 * resting : 0), turn: sway, tilt: 0.023 * d.wobble,
             span: 1 + 0.011 * d.breath)
         sk.set(.pelvis, root, 0, 0.31 * bend, turn: -sway, tilt: -sway * 0.26)
         sk.set(.gear, root, 0, -0.127 * moving * cos(d.phase) - 0.106 * wind, turn: -0.5 * sway, tilt: 0.095 * d.run)
-        let tucked = shoulders + turned(UV(0.128 + 0.009 * d.breath, -0.105), bend)
+        // The free ball finishes its flight at a fixed chest target.
+        // Shift the weight underneath it without raising the catch.
+        let tucked = shoulders + turned(UV(0.128 + 0.009 * d.breath, -0.105), bend) - transferWeight
         if isPlayer { sk.set(.ball, tucked, -0.071, bend + 0.048 * d.dtail, turn: sway) }
         var knees = UV.zero, heels = UV.zero
         for near in [false, true] {
@@ -299,7 +343,32 @@ struct Biped: Rigging {
             anklePitch += (0.3 * roll.strike - 0.52 * roll.push) * grounded
             anklePitch -= (1 - forward) * 0.44 * d.air
             anklePitch += seat * (pendulum - 0.33)
-            let knee = Skeleton.hinge(hip, heel, length.x, length.y, 1)
+            if m.poleGrip > 0 {
+                // A climbing boot braces opposite the load-bearing hand.
+                // While the hand stays on the line the toe keeps the same
+                // world height. Both release to take the next step.
+                let lock = ease(Float(m.poleGrip))
+                let hold = near ? d.other : d.hand
+                anklePitch = mixf(anklePitch, 0.26, lock)
+                let front = max(0.07, floorHeight(anklePitch - .pi / 2))
+                let brace = UV(hold.x - front + 0.014, 0.194 + hold.y - Float(m.poleReach))
+                heel = mix2(heel, brace, lock)
+            }
+            // Let a seated figure dangle freely and a climber use the
+            // wall. A grounded boot pivots on its tread, including the
+            // longer metal toe of a sabaton and the studs of a cleat.
+            let onFloor = (1 - seat) * (1 - d.air) * (1 - d.grip)
+            heel.y += max(0, floorHeight(anklePitch) - heel.y) * onFloor
+            // A deep reach folds the rear leg. Tuck that foot under the
+            // hip before solving the knee so the shin stays above ground.
+            let tuck = ease((low - 0.55) / 0.45)
+            heel.x = mixf(heel.x, max(heel.x, hip.x + 0.014), tuck)
+            let loaded = 0.5 + 0.5 * sign * bias
+            let extensionWeight: Float = young ? 0.44 : actor == .ninja || isPlayer ? 0.56 : 0.68
+            let relaxed = resting * (extensionWeight + 0.24 * (loaded - 0.5))
+            let flexed = Skeleton.hinge(hip, heel, length.x, length.y, 1)
+            let straight = mix2(hip, heel, length.x / (length.x + length.y))
+            let knee = mix2(flexed, straight, relaxed)
             knees += 0.5 * knee
             heels += 0.5 * heel
             sk.length(near ? .thighL : .thighR, hip, knee, side, length.x, gain: gain)
@@ -309,7 +378,9 @@ struct Biped: Rigging {
             let shoulder = shoulders + UV(sign * sway * 0.06, sign * 0.014 * sway)
             let swing = -cos(clock - 0.29)
             let az = sign * s.shoulderSpan
+            let swingRest = 0.017 * sign * (0.78 + 0.22 * d.dtail)
             var hand = shoulder + UV(0.028 + 0.021 * d.breath, -0.311)
+            hand += UV(-swingRest - 0.013 * d.breath, -0.006 + 0.002 * sign) * resting
             let armSwing = UV(0.047 + swing * 0.209, -0.187 + 0.097 * swing)
             // A walking arm hangs long and swings from the shoulder.
             let armWalk = UV(0.024 + swing * 0.142, -0.296 + 0.026 * swing * swing)
@@ -345,6 +416,14 @@ struct Biped: Rigging {
             // Keep the elbow out of the singularity when the wrist passes the shoulder.
             let relief = ease((0.16 - abs(hand.y - shoulder.y)) / 0.13) * reach
             hand.x = mixf(hand.x, max(hand.x, shoulder.x + 0.109), relief)
+            if m.poleGrip > 0 {
+                // Sweep the wrist ahead of the shoulder on the way up.
+                // A straight line from a backswing can fold the elbow
+                // through the chest before the arm takes the load.
+                let arc = Float(m.poleGrip)
+                let room = max(0, (near ? d.hand : d.other).x - 0.024 - hand.x)
+                hand.x += min(room, 0.124 * 4 * arc * (1 - arc))
+            }
             let direction = hand - shoulder
             let reachLimit = (arm.x + arm.y) * 1.072
             if simd_length(direction) > reachLimit { hand = shoulder + simd_normalize(direction) * reachLimit }
@@ -358,7 +437,22 @@ struct Biped: Rigging {
             let freeAngle = angleDown(hand - elbow)
             let handAngle =
                 isPlayer && !near ? freeAngle : freeAngle + reach * atan2(sin(1.26 - freeAngle), cos(1.26 - freeAngle))
-            sk.set(near ? .handL : .handR, hand, az, handAngle, gain: gain)
+            let palm: Bone = near ? .handL : .handR
+            sk.set(palm, hand, az, handAngle - 0.088 * resting, gain: gain)
+            if resting > 0, !isPlayer || near {
+                // The elbows clear the ribs. Rotate the whole chain about
+                // the humeral head, without moving the socket or changing
+                // either segment length.
+                let spacing: Float = switch actor {
+                case .soccer: 0.121
+                case .silk, .original: 0.092
+                case .robot: 0.045
+                case .firefighter, .astronaut, .jet, .football: 0.117
+                default: 0.081
+                }
+                let drop = (spacing + sign * 0.012 * d.dtail) * resting
+                sk.move([upper, lower, palm], turn: rx(-sign * drop), about: sk.origin(upper))
+            }
         }
         if dress {
             // A continuous tube, gathered over the thighs and falling

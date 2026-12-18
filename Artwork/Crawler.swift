@@ -8,12 +8,17 @@ struct Crawler: Rigging {
     let size: Float
     let ratio: Float
     let shoulder, hip, head, elbow, wrist, knee, heel: UV
-    let suit: Bool
+    private let frontHeight: Float
+    private let look: Look
     init(side: CGImage, look: Look) {
+        self.look = look
         ratio = Float(side.width) / Float(side.height)
         size = min(0.728, 1.071 / ratio)
-        suit = look.prefersPlaySuit
         let index = look == .classic ? 0 : look.id
+        // The seated studies have different inclinations. Measure crown
+        // to chin separately so a bowed head keeps the mouth and jaw.
+        let chin: [Float] = [0.418, 0.428, 0.461, 0.464, 0.432, 0.512, 0.433, 0.430, 0.441, 0.433, 0.44, 0.45]
+        frontHeight = chin[index]
         let shoulderX: [Float] = [0.662, 0.689, 0.676, 0.748, 0.669, 0.731, 0.612, 0.685, 0.673, 0.742, 0.665, 0.683]
         let limbX: [Float] = [0.678, 0.708, 0.709, 0.809, 0.702, 0.752, 0.554, 0.709, 0.646, 0.806, 0.693, 0.672]
         let angle: [Float] = [0, 0, -0.04, 0.01, -0.02, 0, -0.06, 0, -0.06, 0, -0.03, -0.03]
@@ -29,32 +34,19 @@ struct Crawler: Rigging {
     private var units: UV { UV(ratio, -1) * size }
     private var pivot: UV { (shoulder + hip) * 0.5 }
     func build(_ mesh: inout Skin) {
-        let torso: [Skin.Slice] = [
-            (0.162, 0.535, 0.729), (0.28, 0.336, 0.765), (0.517, 0.292, 0.758),
-            (shoulder.x, 0.32, 0.73), (shoulder.x + 0.139, 0.44, 0.654),
-        ]
-        mesh.loft(.trunk, 0, pivot, size, torso, across: true, depth: 0.843, maxDepth: 0.168, rows: 68)
         let face: [Skin.Slice] = [
             (0.009, 0.446, 1), (0.237, 0.455, 1), (0.385, head.x - 0.144, 1),
-            (0.464, head.x - 0.059, 1), (0.546, head.x + 0.023, 0.927),
+            (0.464, head.x - 0.059, 1), (0.494, head.x + 0.021, 0.928), (0.513, head.x + 0.068, 0.884),
         ]
         mesh.loft(
             .head, 0, head, size, face, depth: 1.013, maxDepth: 0.163,
-            face: Skin.Face(1, 0.50, 0.199, 0.97, 0.394, fitted: true), rows: 74, sides: 40)
-        mesh.shaft(.neck, 0, shoulder, head, simd_length((head - shoulder) * units), 0.096, 0.083, radius: 0.065)
-        mesh.ovoid(.pelvis, 0, xy(0.318, 0.604), xy(0.139, 0.133), V(0.148, 0.127, 0.159))
-        for near in [false, true] {
-            mesh.shaft(near ? .armL : .armR, 0, shoulder, elbow, 0.17, 0.066, 0.049, radius: 0.058)
-            mesh.shaft(near ? .elbowL : .elbowR, 0, elbow, wrist, 0.161, 0.05, 0.036, radius: 0.052)
-            mesh.ovoid(
-                near ? .handL : .handR, 0, wrist + xy(0.042, 0.04), xy(0.078, 0.029), V(0.07, 0.029, 0.053),
-                offset: V(0.031, 0, 0))
-            mesh.shaft(near ? .thighL : .thighR, 0, hip, knee, 0.189, 0.092, 0.066, radius: 0.073)
-            mesh.shaft(near ? .calfL : .calfR, 0, knee, heel, 0.212, 0.061, 0.042, mid: 0.059, radius: 0.049)
-            mesh.ovoid(
-                near ? .footL : .footR, 0, heel, xy(0.062, 0.087), V(0.063, 0.042, 0.041), offset: V(-0.026, 0, 0),
-                angle: 0.56)
-        }
+            face: Skin.Face(1, 0.50, frontHeight * 0.5 + 0.002, 0.97, frontHeight, fitted: true), rows: 74, sides: 48)
+        InfantTailoring.finishHead(
+            &mesh, head: head, size: size, look: look,
+            frontHeight: frontHeight, span: face.last!.0 - face.first!.0)
+        InfantTailoring.build(
+            &mesh, shoulder: shoulder, hip: hip, head: head,
+            units: units, pivot: pivot, frontHeight: frontHeight)
     }
     func pose(_ m: LiveMotion, view: SurfaceView) -> Skeleton {
         let d = Drive(m, run: 1.22)

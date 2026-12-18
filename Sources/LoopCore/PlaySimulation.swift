@@ -7,10 +7,16 @@ package struct LiveSample: Equatable, Sendable {
     package var motion: LiveMotion
     package var shadow: CGFloat?
     package var airborne: Bool
+    package var ball: LooseBall?
     func blend(to b: Self, amount f: CGFloat) -> Self {
         var result = b
         result.foot = foot.interpolate(to: b.foot, amount: f)
         result.height = height + (b.height - height) * f
+        if let ball, let end = b.ball {
+            result.ball = ball.interpolating(to: end, by: f)
+        } else {
+            result.ball = f < 0.5 ? ball : b.ball
+        }
         result.motion = motion.blended(toward: b.motion, by: f)
         if let y = shadow, let z = b.shadow, abs(z - y) < height * 0.3 { result.shadow = y + (z - y) * f }
         return result
@@ -60,9 +66,54 @@ package struct PlaySimulation: Sendable {
         return current
     }
     private var current: LiveSample {
-        LiveSample(foot: foot, height: height, motion: motor.pose, shadow: shadow, airborne: support == nil)
+        var visible = looseBall
+        if let pass, let handling = pass.handling, time - pass.start < pass.windup {
+            visible = handling.windup(pass, at: (time - pass.start) / pass.windup)
+        }
+        return LiveSample(foot: foot, height: height, motion: motor.pose, shadow: shadow, airborne: support == nil, ball: visible)
     }
     private let ability: Ability
+    private let stage: Stage
+    private var request: (action: PlayRequest, at: CGPoint?, until: Double)?
+    private var pass: Pass?
+    private var ride: PoleRide?
+    private var swing: RopeSwing?
+    private var nextTrick = 0.0
+    private var manualTurnUntil = 0.0
+    private var nextApproach = 0.0
+    package private(set) var looseBall: LooseBall?
+    package private(set) var returns = 0
+    package private(set) var banks = 0
+    package private(set) var rides = 0
+    package var isOnPole: Bool { ride != nil }
+    package var isPlayingCatch: Bool { pass != nil }
+    private var occupied: Bool { pass != nil || ride != nil || swing != nil || request != nil || hold != nil }
+    private var following: Bool { keen && !occupied && time >= manualTurnUntil }
+    package var trickTitle: String? {
+        if let ride { return ride.descending ? "폴을 타고 내려오는 중" : "폴을 잡고 올라가는 중" }
+        if swing != nil { return "줄에 매달려 건너는 중" }
+        if actor == .jet && intent == .fly { return "추진기로 날아가는 중" }
+        if let hold { return hold.thrown == nil ? "던질 곳을 겨누는 중" : "공을 던지는 중" }
+        if let pass {
+            if pass.caught { return actor == .soccer ? "발바닥으로 공을 멈추는 중" : "두 손으로 공을 받아 안는 중" }
+            if let expected = pass.catchTime, let ball = looseBall, pass.pickup == nil, ball.age < expected + 0.14 {
+                return actor == .soccer ? "벽 패스를 받는 중" : "돌아오는 공을 기다리는 중"
+            }
+            if actor == .corgi, let pickup = pass.pickup {
+                if pass.delivering != nil { return "테니스공을 내려놓는 중" }
+                return time - pickup < 0.52 ? "테니스공을 무는 중" : "공을 물고 돌아오는 중"
+            }
+            if pass.pickup != nil {
+                if let handling = pass.handling { return handling.pickupCaption }
+                return actor == .soccer ? "발로 공을 멈추는 중" : "다시 집어 드는 중"
+            }
+            if looseBall == nil { return pass.banked ? (actor.bankTitle ?? actor.throwTitle) : actor.throwTitle }
+            return actor.playsBall ? "공을 따라가는 중" : actor.throwTitle
+        }
+        if request?.action == .pole { return "세로선으로 다가가는 중" }
+        if request?.action == .bank { return "벽과 거리를 맞추는 중" }
+        return nil
+    }
     private var mind: Curiosity
     private var motor: MotorControl
     /// What it makes of the things around it. See Interest.swift.
@@ -95,6 +146,8 @@ package struct PlaySimulation: Sendable {
     private var lastObserve: Double = 0
     private var aimSpeed = CGPoint.zero
     private var lastAimChange = -100.0
+    /// A pass the player is aiming by hand. See the end of this file.
+    private var hold: AimHold?
     private var h: CGFloat { world.scale }
     private var g: CGFloat { h * ability.gravity }
 
@@ -107,11 +160,13 @@ package struct PlaySimulation: Sendable {
         let ability = Ability(actor, stage: stage)
         world = map
         self.ability = ability
+        self.stage = stage
+        nextTrick = (actor.playsBall || actor == .silk || actor == .jet ? 5 : 11) + Double(seed % 7)
         self.velocity = velocity
         mind = Curiosity(ability, seed: seed)
         motor = MotorControl(right: right)
         interest = Interest(actor, stage: stage, seed: seed)
-        if let continuing { motor.pose = continuing }
+        if let continuing { motor.pose = continuing.withoutPlayObjects }
         let base =
             seat.flatMap { map.rail(for: $0) } ?? (p.y <= map.ground.y + 0.51 && velocity.y <= 0 ? map.ground : nil)
         support = base
@@ -140,6 +195,7 @@ package struct PlaySimulation: Sendable {
         }
         let more = map.rails.count > world.rails.count
         world = map
+        if let trip = ride { followPole(trip, in: map) }
         if !interest.revalidate(in: map, at: time) { nextChoice = min(nextChoice, time + 0.18) }
         let elapsed = max(1.0 / 60, min(0.15, time - lastObserve))
         lastObserve = time
@@ -231,15 +287,44 @@ package struct PlaySimulation: Sendable {
         noticeAgain = time + (touch ? 2.8 : 3.6)
         attentionSide = side == 0 ? motor.face : (side > 0 ? 1 : -1)
         if touch {
+            interest.poke(at: time)
             motor.impact(1.14)
             motor.balance(0.85 * attentionSide)
             energy = min(1, energy + 0.07)
         }
     }
 
+    /// A push at the shoulders from the player. The same notice as a touch,
+    /// with a sway the body has to catch.
+    package mutating func shove(_ side: Int) {
+        acknowledge(side, touch: true)
+        motor.balance(2.3 * attentionSide)
+    }
+
+    /// One turn of the repertoire, by name, where it stands: for a preview,
+    /// a check, or a player who asks for it. False when it cannot just now.
+    @discardableResult package mutating func perform(_ name: String) -> Bool {
+        guard !occupied, let base = support, !attached, loading == 0, abs(velocity.x) < 0.6 * h,
+            let seconds = interest.begin(name, from: foot, on: base, facing: motor.face, time: time)
+        else { return false }
+        aim = nil; chosenAt = time; intent = .investigate
+        nextChoice = time + seconds
+        return true
+    }
+
     /// A jump requested by the player is an impulse in the same world.
     @discardableResult package mutating func jump() -> Bool {
+        if ride != nil || swing != nil {
+            detach()
+            velocity = CGPoint(x: -motor.face * 1.08 * h, y: h)
+            aim = nil
+            return true
+        }
         guard support != nil, world.top - foot.y - height > 0.12 * h else { return false }
+        request = nil
+        hold = nil
+        if looseBall == nil { pass = nil }
+        manualTurnUntil = 0
         let lift = min(ability.jump * h * 0.89, world.top - foot.y - height)
         velocity.y = sqrt(2 * g * lift)
         velocity.x += motor.face * 0.32 * h
@@ -250,6 +335,7 @@ package struct PlaySimulation: Sendable {
     }
 
     private mutating func detach() {
+        ride = nil; swing = nil
         releases += 1
         aimSpeed = .zero; lastAimChange = -100
         if support != nil {
@@ -302,8 +388,20 @@ package struct PlaySimulation: Sendable {
             nextChoice = time + 1.75 + 1.9 * mind.next()
             return
         }
-        chased = keen ? lure : nil
-        if let lure, keen {
+        if spontaneous(on: base) { return }
+        chased = following ? lure : nil
+        if let answer = interest.react(
+            from: foot, on: base, facing: motor.face, height: height, energy: energy, in: world, time: time,
+            body: ability)
+        {
+            // The player touched it a moment ago, and it has an answer.
+            switch answer {
+            case .stay(let seconds, let face):
+                motor.face = face; chosenAt = time; intent = .investigate; nextChoice = time + seconds
+                return
+            case .go(let plan): aim = plan
+            }
+        } else if let lure, following {
             aim = mind.pursue(lure, from: foot, on: base, energy: energy, in: world, time: time)
             if aim == nil {
                 // As near as the footholds allow. Stay a while and watch it.
@@ -344,6 +442,7 @@ package struct PlaySimulation: Sendable {
     }
 
     private mutating func groundStep(_ dt: CGFloat, on base: Foothold) -> CGFloat {
+        let h = world.scale
         // Inertia belongs to the moving window, not the presentation
         // spring that smooths observations between WindowServer samples.
         followVelocity.x *= exp(-14 * dt)
@@ -356,15 +455,16 @@ package struct PlaySimulation: Sendable {
             velocity = .zero
             return 0
         }
-        if keen, loading == 0, time - chosenAt > 0.2, let lure, chased.map({ $0.distance(to: lure) > 0.4 * h }) ?? true
+        if let traveled = playStep(dt, on: base) { return traveled }
+        if following, loading == 0, time - chosenAt > 0.2, let lure, chased.map({ $0.distance(to: lure) > 0.4 * h }) ?? true
         {
             // The pointer went somewhere else. Turn the run towards it
             // without stopping first. A jump in the air is not called back.
             aim = nil; nextChoice = min(nextChoice, time)
         }
-        if aim == nil && time >= nextChoice && !influenced && settle == 0 { choose(on: base) }
-        if influenced && loading == 0 {
-            if time < noticeUntil && abs(velocity.x) < 0.29 * h { motor.face = attentionSide }
+        if !occupied && aim == nil && time >= nextChoice && !influenced && settle == 0 { choose(on: base) }
+        if influenced && !occupied && loading == 0 && time >= manualTurnUntil {
+            if time < noticeUntil && abs(velocity.x) < 0.29 * h && interest.turn == nil { motor.face = attentionSide }
             aim = nil
             nextChoice = max(nextChoice, time + 0.24)
             intent = .investigate
@@ -447,6 +547,7 @@ package struct PlaySimulation: Sendable {
     }
 
     private mutating func launch(_ plan: Aim, base: Foothold) {
+        let h = world.scale, g = h * ability.gravity
         let impulse = max(0, min(plan.lift, world.top - foot.y - min(height, plan.edge?.headroom ?? height)))
         velocity.y = sqrt(2 * g * impulse)
         let gap = plan.end.y - foot.y
@@ -513,6 +614,7 @@ package struct PlaySimulation: Sendable {
         return CGPoint(x: aimSpeed.x * confidence, y: aimSpeed.y * confidence)
     }
     private mutating func ascend(_ dt: CGFloat, _ plan: Aim) {
+        let h = world.scale
         guard let lip = plan.lip else { detach(); return }
         let remaining = (plan.end.y - foot.y) / h
         let grip = ability.reach
@@ -558,6 +660,7 @@ package struct PlaySimulation: Sendable {
     }
 
     private mutating func airStep(_ dt: CGFloat) {
+        let h = world.scale, g = h * ability.gravity
         let before = foot
         var ay = -g
         let run = ability.run * h
@@ -630,6 +733,13 @@ package struct PlaySimulation: Sendable {
             let t = 0.27 * h / max(1, abs(velocity.x))
             return lip <= 0.24 * h && velocity.y > 0 && velocity.y * t - 0.5 * g * t * t > lip
         }
+        if request?.action == .pole, velocity.y >= 0 {
+            let handY = foot.y + poleReach * h
+            if let line = world.poles.first(where: { line in
+                abs(line.x - foot.x) < 0.4 * h && handY >= line.rect.minY + 0.08 * h && handY < line.rect.maxY
+                    && (request?.at.map { p in abs(p.x - line.x) <= 18 } ?? true)
+            }), catchPole(line, side: foot.x < line.x ? 1 : -1) { return }
+        }
         if !flying, let hit = sideHit(from: before, to: foot, lipWithin: (ability.reach + 0.05) * h),
             !clears(hit.edge.y - foot.y)
         {
@@ -652,6 +762,7 @@ package struct PlaySimulation: Sendable {
     }
 
     private mutating func tick(_ dt: CGFloat) {
+        let h = world.scale
         time += dt
         if let lure {
             // A hand resting on the mouse is not a new destination.
@@ -666,10 +777,16 @@ package struct PlaySimulation: Sendable {
             lureSeen = nil; reachedLure = nil; chased = nil
         }
         settle = max(0, settle - dt)
+        if hold != nil { advanceAim(dt) }
+        if pass != nil { advancePass(dt) }
         let oldFoot = foot
         var traveled: CGFloat = 0
         if let on = support {
             traveled = groundStep(dt, on: on)
+        } else if ride != nil {
+            rideStep(dt)
+        } else if swing != nil {
+            swingStep(dt)
         } else if attached, let plan = aim {
             ascend(dt, plan)
         } else {
@@ -686,7 +803,7 @@ package struct PlaySimulation: Sendable {
         if let goal = aim {
             let delta = abs(goal.end.x - foot.x)
             motor.aim = atan2(goal.end.y - foot.y - 0.16 * h, max(0.27 * h, delta))
-        } else if let lure, keen, support != nil, time >= noticeUntil {
+        } else if let lure, following, support != nil, time >= noticeUntil {
             // Waiting beside the pointer, the eyes stay on it.
             motor.aim = atan2(lure.y - foot.y - 0.8 * height, max(0.27 * h, abs(lure.x - foot.x)))
         } else {
@@ -694,9 +811,15 @@ package struct PlaySimulation: Sendable {
         }
         if let look = interest.drive(
             &motor, foot: foot, height: height, support: support,
-            busy: keen || influenced || aim != nil, time: time)
+            busy: occupied || following || influenced || aim != nil,
+            pressed: occupied || (following && !interest.isReacting) || distracted || aim != nil, time: time)
         {
             motor.aim = look
+        }
+        if let ball = looseBall {
+            motor.aim = atan2(ball.center.y - foot.y - height * 0.68, max(0.24 * h, abs(ball.center.x - foot.x)))
+        } else if let ride {
+            motor.aim = ride.descending ? -0.74 : 0.79
         }
         let limit = min(h, (world.top - foot.y) / 1.045)
         let targetH = min(limit, support?.headroom ?? aim?.edge?.headroom ?? h)
@@ -721,6 +844,740 @@ package struct PlaySimulation: Sendable {
             windup: min(1, loading * 10), climbing: attached, hold: hand, second: second, air: support == nil,
             flight: aim?.intent == .fly && support == nil, energy: energy,
             attention: influenced || aim != nil ? 1 : 0.33, footing: footing,
-            observed: time < noticeUntil && support != nil)
+            observed: time < noticeUntil && support != nil && !occupied, onPole: ride != nil)
+        if ride != nil {
+            motor.pose.poleGrip = motor.pose.grip
+            motor.pose.poleReach = poleReach
+        } else {
+            motor.pose.poleGrip = min(motor.pose.grip, max(0, motor.pose.poleGrip - dt * 3.8))
+        }
+        poseTrick(dt)
+    }
+}
+
+// MARK: - Player requests and games with loose objects
+
+extension PlaySimulation {
+    /// Queue during a jump instead of cancelling gravity. Explicit input
+    /// takes precedence over idle turns and a resting pointer.
+    @discardableResult
+    package mutating func play(_ action: PlayRequest, at point: CGPoint? = nil) -> Bool {
+        if let point, !point.x.isFinite || !point.y.isFinite { return false }
+        switch action {
+        case .pole:
+            guard actor.canRide(stage: stage), world.poles.contains(where: {
+                PoleRide.limits($0, in: world, reach: poleReach) != nil
+            }) else { return false }
+        case .swing: guard actor == .silk else { return false }
+        case .boost: guard actor == .jet else { return false }
+        case .turn(let name):
+            guard let turn = repertoire.antics.first(where: { $0.name == name }),
+                !turn.cheeky || (isCheeky && (actor != .original || stage.isAdult)) else { return false }
+        case .toss, .bank: break
+        }
+        if ride != nil || swing != nil { detach() }
+        if support != nil { aim = nil; loading = 0 }
+        request = (action, point, time + 14)
+        nextChoice = time
+        nextApproach = 0
+        manualTurnUntil = 0
+        nextTrick = time + 13
+        return true
+    }
+
+    /// An aiming gesture only starts on a planted foot, without a live
+    /// projectile or a queued action competing for the next step.
+    package var canAim: Bool { support != nil && !occupied && !attached }
+
+    /// A dotted path is a short simulation, including the first rebound.
+    /// Moving the pointer never consumes randomness or changes the world.
+    package func previewToss(to point: CGPoint) -> [CGPoint] {
+        guard canAim, let base = support, point.x.isFinite, point.y.isFinite else { return [] }
+        let h = world.scale
+        let coast = velocity.x * abs(velocity.x) / (27 * h)
+        let from = base.point(foot.x + coast)
+        var ball = Pass.launch(actor: actor, stage: stage, from: from, height: height, in: world, wall: false, target: point,
+            direction: motor.face, power: 0.5, arc: 0.5, time: time).ball
+        var path = [ball.center]
+        for step in 1...162 {
+            let hits = ball.hits
+            let speed = ball.speed.y
+            ball.move(Self.step, in: world)
+            let contact = hits != ball.hits || (speed < 0 && ball.speed.y >= 0)
+            if step.isMultiple(of: 4) || contact { path.append(ball.center) }
+            if ball.resting || ball.hits >= 2 || (step > 30 && speed < 0 && ball.speed.y >= 0) { break }
+        }
+        return path
+    }
+
+    private var poleReach: CGFloat { min(0.93, ability.reach) }
+
+    /// Start where the user actually released the character. A drop onto
+    /// the upper part of a divider goes straight into a slide.
+    @discardableResult
+    package mutating func grabPole(at point: CGPoint) -> Bool {
+        guard actor.canRide(stage: stage), pass == nil, swing == nil, !attached,
+            let line = world.poles.filter({ $0.rect.insetBy(dx: -12, dy: -2).contains(point) })
+                .min(by: { abs($0.x - point.x) < abs($1.x - point.x) }),
+            let (bottom, top) = PoleRide.limits(line, in: world, reach: poleReach),
+            abs(foot.x - line.x) <= 0.48 * h, foot.y >= bottom - 0.35 * h, foot.y <= top + 0.45 * h
+        else { return false }
+        let side: CGFloat = foot.x > line.x || line.x < world.ground.low + 0.26 * h ? -1 : 1
+        return catchPole(line, side: side)
+    }
+
+    private mutating func catchPole(_ line: PlayPole, side: CGFloat) -> Bool {
+        guard let (bottom, top) = PoleRide.limits(line, in: world, reach: poleReach),
+            world.ground.contains(line.x - side * 0.245 * h)
+        else { return false }
+        let descending = foot.y > bottom + (top - bottom) * 0.58
+        let y = max(bottom, min(top, foot.y))
+        ride = PoleRide(line: line, side: side, bottom: bottom, top: top, descending: descending, origin: y)
+        foot.y = y
+        rides += 1
+        attached = true
+        attachedAt = time
+        motor.face = side
+        velocity = .zero
+        support = nil; aim = nil; skip = nil; followGoal = nil; loading = 0
+        request = nil
+        intent = .climb
+        gripTarget = CGPoint(x: line.x, y: y + poleReach * h)
+        otherTarget = gripTarget
+        return true
+    }
+
+    private mutating func spontaneous(on base: Foothold) -> Bool {
+        guard isPlayful, isCurious, !keen, !occupied, time >= nextTrick, !tired, energy > 0.39,
+            interest.turn == nil, interest.current == nil, base.width > h * 0.58
+        else { return false }
+        let pick = mind.next()
+        let action: PlayRequest
+        if actor == .silk && pick < 0.64 { action = .swing }
+        else if actor == .jet && pick < 0.62 { action = .boost }
+        else if actor.canRide(stage: stage), !world.poles.isEmpty, pick < (actor.playsBall ? 0.24 : 0.64) {
+            action = .pole
+        } else {
+            action = actor.playsBall && !world.poles.isEmpty && pick < 0.69 ? .bank : .toss
+        }
+        let accepted = play(action)
+        nextTrick = time + (actor.playsBall ? 10 : 19) + 9 * mind.next()
+        return accepted
+    }
+
+    /// Drive toward the current object through the same side contacts,
+    /// takeoffs, footholds and landings as ordinary walking. Replan only
+    /// on the ground and at most a few times per second.
+    private mutating func approachObject(_ point: CGPoint, on base: Foothold) {
+        let h = world.scale
+        guard loading == 0, time >= nextApproach, aim == nil || aim?.intent == .trot else { return }
+        nextApproach = time + 0.19
+        let x = base.nearest(point.x)
+        if abs(point.y - base.y) < 0.28 * h && abs(point.x - x) < 0.36 * h {
+            aim = Aim(edge: base, end: base.point(x), launchX: x, side: x > foot.x ? 1 : -1,
+                lift: 0, pace: ability.run, intent: .trot)
+        } else {
+            aim = mind.pursue(point, from: foot, on: base, energy: energy, in: world, time: time)
+            if aim == nil && point.y < base.y - 0.25 * h && !base.isFloor {
+                // A divider can be directly under a long shelf. The sides
+                // need not be within reach to drop through a one-way ledge.
+                let ground = world.ground.point(point.x)
+                aim = Aim(edge: world.ground, end: ground, launchX: base.nearest(point.x),
+                    side: point.x > foot.x ? 1 : -1, lift: 0, pace: ability.run, intent: .descend)
+            }
+        }
+        if let aim {
+            intent = aim.intent
+            motor.face = abs(aim.launchX - foot.x) > 0.07 * h ? (aim.launchX > foot.x ? 1 : -1) : aim.side
+            chosenAt = time
+            lastMoved = time
+        }
+    }
+
+    private mutating func stopForPlay(_ dt: CGFloat, on base: Foothold) -> CGFloat {
+        aim = nil; loading = 0
+        let old = foot.x
+        velocity.x = approach(velocity.x, 0, by: 13.5 * dt * h)
+        foot.x = base.nearest(old + velocity.x * dt)
+        intent = .investigate
+        return abs(foot.x - old) / h
+    }
+
+    /// On a wide monitor a pass from the centre would stop well short
+    /// of the edge. Walk into range, and step back from an adjacent line.
+    private func positionForBank(on base: Foothold) -> CGPoint? {
+        let h = world.scale
+        let floor = foot.y
+        let start = foot.x
+        let lines = world.poles.filter { $0.rect.maxY > floor + 0.18 * h && $0.rect.minY < floor + 1.62 * h }
+        let nearest = lines.min { abs($0.x - start) < abs($1.x - start) }
+        let boundary = start < world.frame.midX ? world.frame.minX : world.frame.maxX
+        let x = nearest?.x ?? boundary
+        let gap = abs(x - start)
+        // Enter the two-way passing range before braking. A throw from
+        // farther away can reach the divider but not return to the player.
+        let range: CGFloat = actor.playsBall ? 4.25 : 5.75
+        guard gap < 1.05 * h || gap > range * h else { return nil }
+        let sign: CGFloat = start < x ? -1 : 1
+        var goal = x + sign * 2.74 * h
+        if abs(base.nearest(goal) - x) < h { goal = x - sign * 2.74 * h }
+        if base.contains(goal) || abs(base.nearest(goal) - x) > 1.15 * h && abs(base.nearest(goal) - x) < range * h {
+            return base.point(goal)
+        }
+        return world.ground.point(goal)
+    }
+
+    /// Take a short step back when a toy lands under the body. Pick the
+    /// other side if there is no room to stand near the end of a shelf.
+    /// No new route is needed for a step along the current support.
+    private mutating func lineUpForToy(_ x: CGFloat, reach: ClosedRange<CGFloat>, on base: Foothold, dt: CGFloat) -> CGFloat? {
+        let coast = velocity.x * abs(velocity.x) / (27 * h)
+        let stop = base.nearest(foot.x + coast)
+        var side: CGFloat = abs(x - stop) < 0.02 * height ? motor.face : (x > stop ? 1 : -1)
+        let near = height * reach.lowerBound, far = height * reach.upperBound
+        func place(_ side: CGFloat) -> CGFloat {
+            base.nearest(x - side * max(near, min(far, side * (x - stop))))
+        }
+        var target = place(side)
+        if (x - target) * side < near - 0.02 * height, (place(-side) - x) * side >= near - 0.02 * height {
+            side = -side
+            target = place(side)
+        }
+        motor.face = side
+        let delta = target - foot.x
+        let tolerance: CGFloat = actor == .soccer ? 0.008 : 0.022
+        guard abs(delta) > tolerance * height || abs(velocity.x) > 0.22 * h else { return nil }
+        aim = nil
+        loading = 0
+        let old = foot.x
+        let speed = min(1.68 * h, sqrt(27 * h * abs(delta)))
+        velocity.x = approach(velocity.x, delta < 0 ? -speed : speed, by: 13.5 * h * dt)
+        foot.x = base.nearest(old + velocity.x * dt)
+        intent = .investigate
+        return abs(foot.x - old) / h
+    }
+
+    private mutating func playStep(_ dt: CGFloat, on base: Foothold) -> CGFloat? {
+        let h = world.scale
+        if hold != nil { return stopForPlay(dt, on: base) }
+        if let pass {
+            // The arm of an aimed pass follows through before the legs go after it.
+            if let thrown = pass.byHand, time - thrown.began < Double(PassPose.recover) {
+                return stopForPlay(dt, on: base)
+            }
+            if actor == .corgi, let pickup = pass.pickup, time - pickup >= 0.52 {
+                if pass.delivering != nil { return stopForPlay(dt, on: base) }
+                // The home ledge may have gone away during the chase.
+                let target = time - pickup > 6 ? world.ground.point(pass.home.x) : pass.home
+                if abs(foot.x - target.x) <= 0.20 * h && abs(foot.y - target.y) < 0.17 * h || time - pickup > 10 {
+                    self.pass?.delivering = time
+                    return stopForPlay(dt, on: base)
+                }
+                approachObject(target, on: base)
+                return nil
+            }
+            guard let ball = looseBall, pass.pickup == nil, ball.age > 0.18 else { return stopForPlay(dt, on: base) }
+            let d = ball.center.x - foot.x
+            if let expected = pass.catchTime, ball.age < expected + 0.14 {
+                let arrival = d * pass.side / height
+                let receiveAt: CGFloat = actor == .soccer ? 0.091 : 0.65
+                let tolerance: CGFloat = actor == .soccer ? 0.065 : 0.15
+                if ball.hits > 0, ball.speed.x * pass.side < 0,
+                    (0.18...0.33).contains(arrival), abs(ball.center.y - foot.y - receiveAt * height) < tolerance * height {
+                    self.pass?.caught = true
+                    self.pass?.pickup = time
+                    self.pass?.pickedAt = ball.center
+                }
+                return stopForPlay(dt, on: base)
+            }
+            let near = abs(ball.center.y - ball.radius - foot.y) < 0.17 * height
+            let pickupDistance: CGFloat = pass.handling.map { $0.reach.upperBound + 0.035 } ?? (actor == .corgi ? 0.54 : 0.4)
+            var withinReach = abs(d) <= pickupDistance * height
+            if actor == .soccer, near, ball.age < 11 {
+                // A loose shot can still be at shin height as the player
+                // catches up. Approach from a boot length away and let
+                // the last bounce come down before trapping it with the sole.
+                let low = abs(ball.center.y - ball.radius - foot.y) < 0.012 * height
+                withinReach = false
+                if abs(d) < 0.53 * height, abs(ball.speed.x) < 1.65 * h {
+                    if let step = lineUpForToy(ball.center.x, reach: 0.242...0.247, on: base, dt: dt) {
+                        return step
+                    }
+                    guard low, abs(ball.speed.y) < 0.65 * h,
+                        cos(motor.pose.heading) * motor.face > 0.98 else { return stopForPlay(dt, on: base) }
+                    withinReach = true
+                }
+            } else if let handling = pass.handling, near, ball.age < 11 {
+                // Wait for the last bounce so a paw does not stop a toy
+                // in midair. Move the body into reach while it slows.
+                let slow = abs(ball.speed.x) < 0.62 * h && abs(ball.speed.y) < 0.58 * h
+                withinReach = slow && abs(d) < (pickupDistance + 0.1) * height
+                if withinReach, let step = lineUpForToy(ball.center.x, reach: handling.reach, on: base, dt: dt) {
+                    return step
+                }
+            }
+            if withinReach && near && abs(ball.speed.x) < 2.25 * h && abs(ball.speed.y) < 1.85 * h {
+                self.pass?.pickup = time
+                self.pass?.pickedAt = ball.center
+                if abs(d) > 0.02 * h { motor.face = d > 0 ? 1 : -1 }
+                return stopForPlay(dt, on: base)
+            }
+            // Anticipate a rolling ball, then slow down to stop just behind it.
+            let lead = max(-h, min(h, ball.speed.x * 0.21))
+            let offset = pass.handling.map { ($0.reach.lowerBound + $0.reach.upperBound) / 2 } ?? (actor == .corgi ? 0.45 : actor == .soccer ? 0.26 : 0.18)
+            let follow = CGPoint(x: ball.center.x + lead - (d > 0 ? 1 : -1) * offset * height,
+                y: ball.resting ? ball.center.y - ball.radius : min(base.y, ball.center.y - ball.radius))
+            approachObject(follow, on: base)
+            return nil
+        }
+        guard let order = request else { return nil }
+        guard time < order.until else { request = nil; aim = nil; nextChoice = time; return nil }
+        if order.action == .bank && order.until > time + 4, let position = positionForBank(on: base),
+            position.distance(to: foot) > 0.18 * h {
+            approachObject(position, on: base)
+            return nil
+        }
+        if order.action == .pole {
+            let wanted = order.at ?? foot
+            let candidates = world.poles.filter { line in
+                PoleRide.limits(line, in: world, reach: poleReach) != nil &&
+                    (order.at == nil || line.rect.insetBy(dx: -18, dy: -12).contains(wanted))
+            }
+            guard let line = candidates.min(by: {
+                abs($0.x - wanted.x) + max(0, $0.rect.minY - wanted.y) <
+                    abs($1.x - wanted.x) + max(0, $1.rect.minY - wanted.y)
+            }), let (low, high) = PoleRide.limits(line, in: world, reach: poleReach)
+            else { request = nil; return nil }
+            var side: CGFloat = line.x >= foot.x ? 1 : -1
+            if !world.ground.contains(line.x - side * 0.245 * h) { side = -side }
+            let goal = CGPoint(x: line.x - side * 0.245 * h, y: min(high, max(low, foot.y)))
+            if abs(foot.x - goal.x) <= 0.14 * h, abs(foot.y - goal.y) <= 0.12 * h {
+                motor.face = side
+                if abs(velocity.x) > 0.78 * h { return stopForPlay(dt, on: base) }
+                if catchPole(line, side: side) { return 0 }
+            }
+            if goal.y > foot.y + 0.12 * h && goal.y - foot.y < ability.jump * h * 0.92,
+                abs(goal.x - foot.x) < 0.15 * h {
+                motor.face = side
+                support = nil; aim = nil; loading = 0
+                velocity = CGPoint(x: 0, y: sqrt(2 * g * (goal.y - foot.y + 0.08 * h)))
+                liftOff = time; intent = .jump
+                return 0
+            }
+            let y = goal.y - foot.y < ability.jump * h * 0.92 && goal.y >= foot.y ? foot.y : goal.y
+            approachObject(CGPoint(x: goal.x, y: y), on: base)
+            return nil
+        }
+        let travel = stopForPlay(dt, on: base)
+        guard abs(velocity.x) < 0.08 * h else { return travel }
+        request = nil
+        let side: CGFloat = foot.x > world.frame.midX ? -1 : 1
+        switch order.action {
+        case .turn(let name):
+            if perform(name) { manualTurnUntil = nextChoice }
+        case .toss, .bank:
+            let direction = order.action == .bank ? -side : (mind.next() < 0.69 ? side : -side)
+            let power = mind.next(), arc = mind.next()
+            let game = Pass.launch(actor: actor, stage: stage, from: foot, height: height, in: world, wall: order.action == .bank,
+                target: order.at, direction: direction, power: power, arc: arc, time: time)
+            pass = game
+            motor.face = game.side
+            nextApproach = 0
+        case .swing:
+            if let rope = RopeSwing(from: foot, in: world, toward: side) {
+                swing = rope; motor.face = side
+                support = nil; intent = .fly; liftOff = time; skip = base.id
+            } else { _ = jump() }
+        case .boost:
+            let end = CGPoint(x: world.ground.nearest(foot.x + side * h * 3.7),
+                y: min(world.top - 1.16 * height, foot.y + 1.73 * h))
+            let fly = Aim(edge: nil, end: end, launchX: foot.x, side: side, lift: 0.4 * h,
+                pace: ability.run, intent: .fly)
+            aim = fly; motor.face = side; intent = .fly
+            launch(fly, base: base)
+        case .pole: break
+        }
+        return travel
+    }
+}
+
+extension PlaySimulation {
+    private mutating func advancePass(_ dt: CGFloat) {
+        guard let pass else { return }
+        let elapsed = time - pass.start
+        if let phase = pass.pickupPhase(at: time) {
+            if phase >= 1 {
+                if actor == .corgi {
+                    // Carry the tennis ball home in the rig's jaws.
+                    looseBall = nil
+                    guard let delivery = pass.delivering, time - delivery >= 0.61 else { return }
+                }
+                returns += 1
+                finishPass()
+            } else if var object = looseBall {
+                pass.collect(&object, phase: phase, foot: foot, height: height,
+                             facing: motor.face, heading: motor.pose.heading, dt: dt)
+                looseBall = object
+            }
+            return
+        }
+        if elapsed < pass.windup {
+            if support == nil { finishPass() }
+            return
+        }
+        var ball = looseBall ?? pass.ball
+        let previous = ball.hits
+        if actor == .football, let expected = pass.catchTime, ball.age >= expected + 0.14 {
+            // A moving obstacle can spoil a bank. Let the missed ball
+            // tumble and come to rest on its side like any other throw.
+            ball.oval = true
+        }
+        ball.move(dt, in: world)
+        banks += ball.hits - previous
+        // A window may move out of reach under a resting toy. Send it
+        // rolling over the lip before giving up on this round.
+        if ball.resting && ball.age > 5 && ball.age < 11 && ball.center.y > world.ground.y + 2 * ball.radius,
+            abs(foot.y + ball.radius - ball.center.y) > 0.44 * h {
+            ball.speed.x = (foot.x > ball.center.x ? 1 : -1) * 1.85 * h
+        }
+        if ball.age > 13 { ball.opacity = max(0, 1 - (ball.age - 13) * 2) }
+        looseBall = ball
+        if ball.opacity <= 0 { finishPass() }
+    }
+
+    private mutating func finishPass() {
+        looseBall = nil
+        pass = nil
+        if support != nil { aim = nil; loading = 0 }
+        nextChoice = time + 0.38
+        nextTrick = max(nextTrick, time + 7)
+    }
+
+    /// Both palms must still have support after an observation. Carry
+    /// the planted limbs in local window coordinates for small movements.
+    private mutating func followPole(_ old: PoleRide, in map: Playfield) {
+        let h = map.scale
+        guard let line = old.line.match(in: map, at: gripTarget),
+            let (bottom, top) = PoleRide.limits(line, in: map, reach: poleReach)
+        else { detach(); return }
+        let dy = line.window.maxY - old.line.window.maxY
+        let y = foot.y + dy
+        guard y >= bottom - h * 0.08, y <= top + h * 0.08,
+            map.ground.contains(line.x - old.side * 0.245 * h),
+            otherTarget.map({ (line.rect.minY...line.rect.maxY).contains($0.y + dy) }) ?? true
+        else { detach(); return }
+        var trip = old
+        trip.line = line
+        trip.bottom = bottom
+        trip.top = top
+        trip.origin += dy
+        foot.x += line.x - old.line.x
+        foot.y = max(bottom, min(top, y))
+        gripTarget = trip.hold(0, height: h, reach: poleReach, foot: foot)
+        otherTarget = trip.hold(0.5, height: h, reach: poleReach, foot: foot)
+        ride = trip
+    }
+
+    private mutating func rideStep(_ dt: CGFloat) {
+        let h = world.scale
+        guard var trip = ride else { return }
+        let side = trip.side
+        let goalX = trip.line.x - 0.245 * h * side
+        let old = foot
+        foot.x = approach(foot.x, goalX, by: dt * 1.57 * h)
+        let slow: CGFloat = tired ? 0.78 : 1
+        if trip.pause > 0 {
+            trip.pause -= dt
+            velocity.y = 0
+        } else if !trip.descending, foot.y == trip.origin, motor.pose.grip < 0.62 {
+            // Let the first hold take the load before pulling upwards.
+            velocity.y = 0
+        } else if trip.descending {
+            let speed: CGFloat = actor == .firefighter ? 2.9 : actor.isCat ? 1.28 : 1.83
+            velocity.y = approach(velocity.y, -speed * h * slow, by: dt * 6.2 * h)
+            foot.y = max(trip.bottom, foot.y + dt * velocity.y)
+            if foot.y <= trip.bottom {
+                ride = nil; attached = false
+                gripTarget = nil; otherTarget = nil
+                skip = nil
+                nextTrick = max(nextTrick, time + 9)
+                if foot.y <= world.ground.y + 0.01 {
+                    landed(on: world.ground, at: foot.x)
+                } else {
+                    intent = .descend; liftOff = time
+                    velocity.x = -side * 0.43 * h
+                }
+                return
+            }
+        } else {
+            let drive = 0.84 + 0.25 * cos((foot.y - trip.origin) * .pi / (0.08 * h))
+            velocity.y = approach(velocity.y, ability.climb * slow * drive * h, by: 8 * h * dt)
+            foot.y = min(trip.top, foot.y + velocity.y * dt)
+            if foot.y >= trip.top {
+                trip.descending = true
+                trip.pause = PoleRide.turnaround
+            }
+        }
+        velocity.x = (foot.x - old.x) / dt
+        gripTarget = trip.hold(0, height: h, reach: poleReach, foot: foot)
+        otherTarget = trip.hold(0.5, height: h, reach: poleReach, foot: foot)
+        ride = trip
+    }
+
+    private mutating func swingStep(_ dt: CGFloat) {
+        guard var rope = swing else { return }
+        let old = foot
+        foot = rope.step(dt, from: foot, gravity: g, height: h)
+        foot.x = world.ground.nearest(foot.x)
+        foot.y = min(world.top - h * 1.04, max(world.ground.y, foot.y))
+        velocity = CGPoint(x: (foot.x - old.x) / dt, y: (foot.y - old.y) / dt)
+        let atEnd = rope.age > 0.42 && rope.side * rope.rate < 0.45
+        if atEnd || rope.age >= 2.5 {
+            swing = nil
+            intent = .descend
+            velocity.x = rope.side * max(1.12 * h, abs(velocity.x))
+            velocity.y = min(1.1 * h, velocity.y)
+            liftOff = time
+            skip = nil
+        } else { swing = rope }
+    }
+
+    private mutating func poseTrick(_ dt: CGFloat) {
+        motor.pose.hasLooseBall = looseBall != nil
+        motor.pose.ballGesture = 0
+        motor.pose.fetched = 0
+        motor.pose.catching = 0
+        motor.pose.gather = nil
+        poseAim(dt)
+        motor.pose.tether = swing.map {
+            CGPoint(x: ($0.anchor.x - foot.x) / height, y: ($0.anchor.y - foot.y) / height)
+        }
+        let thrust: CGFloat = actor == .jet && intent == .fly && support == nil ? 1 : 0
+        motor.pose.thrust += (thrust - motor.pose.thrust) * (1 - exp(-14 * dt))
+        guard let pass else { return }
+        if let handling = pass.handling {
+            if let phase = pass.pickupPhase(at: time), let toy = looseBall {
+                motor.pose.ballGesture = -sin(.pi * phase)
+                handling.pose(&motor.pose, toward: toy, from: foot, height: height, phase: phase, pickingUp: true)
+            } else {
+                let phase = (time - pass.start) / pass.windup
+                if phase < 1.47 {
+                    let toy = handling.windup(pass, at: phase)
+                    handling.pose(&motor.pose, toward: toy, from: foot, height: height, phase: phase, pickingUp: false)
+                    motor.pose.ballGesture = motor.pose.touch
+                }
+            }
+            return
+        }
+        if actor.playsBall, let phase = pass.pickupPhase(at: time), let ball = looseBall {
+            let center = CGPoint(x: (ball.center.x - foot.x) / height, y: (ball.center.y - foot.y) / height)
+            // The two ends of an oval are interchangeable. Follow the
+            // end nearest its final direction throughout the pickup, even
+            // when the ball tilts past vertical or the player turns around.
+            let axis = (motor.face < 0 ? CGFloat.pi : 0) + motor.face * 0.23
+            let angle = actor == .football ? axis + (ball.angle - axis).remainder(dividingBy: .pi) : ball.angle
+            let roll = cos(angle - ball.angle) < 0 ? -ball.roll : ball.roll
+            motor.pose.gather = BallGather(
+                center: center, phase: phase, caught: pass.caught, angle: angle, roll: roll)
+        }
+        if pass.caught, let pick = pass.pickup {
+            if actor == .soccer {
+                let phase = min(1, max(0, (time - pick - 0.19) / 0.27))
+                motor.pose.catching = 1 - phase * phase * (3 - 2 * phase)
+                motor.pose.ballGesture = -motor.pose.catching
+            } else {
+                motor.pose.catching = max(0, 1 - (time - pick) / 0.32)
+            }
+            return
+        }
+        if let expected = pass.catchTime, let ball = looseBall, pass.pickup == nil {
+            // Give the kicking leg time to lower before lifting the sole to
+            // trap a fast return. Be ready before the ball reaches the boot.
+            let prepare = actor == .soccer ? 0.26 : 0.20
+            motor.pose.catching = max(0, min(1, (ball.age - expected + 0.33) / prepare, (expected + 0.18 - ball.age) * 6))
+        }
+        if let phase = pass.pickupPhase(at: time) {
+            let release = pass.delivering.map { min(1, (time - $0) / 0.61) }
+            let load = sin(.pi * (release ?? phase))
+            if actor == .corgi {
+                motor.pose.fetched = min(1, max(0, (phase - 0.38) * 4)) * min(1, max(0, (0.78 - (release ?? 0)) * 4))
+            }
+            motor.pose.ballGesture = -load
+            if !actor.playsBall { motor.pose.load = max(motor.pose.load, load * 0.89) }
+        } else if pass.byHand == nil {
+            let f = (time - pass.start) / pass.windup
+            let reach = f < 1 ? max(0, (f - 0.26) / 0.74) : max(0, 1 - (f - 1) * 1.71)
+            motor.pose.ballGesture = reach * reach * (3 - 2 * reach)
+            if actor == .soccer {
+                // On short passes the return starts before the kicking leg has
+                // completed its follow-through. Ease into the receiving pose.
+                let load = motor.pose.catching
+                let trap = load * load * (3 - 2 * load)
+                motor.pose.ballGesture = motor.pose.ballGesture * (1 - trap) - trap
+            }
+            if f < 1 { motor.pose.load = max(motor.pose.load, 0.51 * sin(.pi * f)) }
+            if !actor.playsBall && f < 1.6 {
+                motor.pose.touch = motor.pose.ballGesture
+                motor.pose.touchAt = CGPoint(x: 0.38 * pass.side, y: actor.wearsGear ? 0.63 : 0.28)
+            }
+        }
+    }
+}
+
+// MARK: - A pass aimed by the player
+
+/// The pointer rests on the football player, the ball comes up, a drag
+/// moves the dotted line and letting go throws it. See AimedThrow.swift.
+extension PlaySimulation {
+    /// Whether this character has a pass to aim.
+    package var aimsPasses: Bool { actor == .football }
+    /// Whether it could bring the ball up to throw just now.
+    package var canTakeAim: Bool {
+        aimsPasses && support != nil && !attached && pass == nil && ride == nil && swing == nil
+    }
+    package var isAiming: Bool { hold != nil }
+    /// The arm has started forward. Nothing calls it back.
+    package var isThrowing: Bool { hold?.thrown != nil }
+
+    /// The pointer rests on it: it stays where it is and looks round, for
+    /// as long as this is said again every few frames.
+    package mutating func linger() {
+        guard support != nil, !occupied else { return }
+        if attentionSide == 0 || time >= noticeUntil { attentionSide = motor.face }
+        noticeUntil = max(noticeUntil, time + 0.45)
+    }
+
+    /// Brings the ball up to throw. False when it cannot just now.
+    @discardableResult package mutating func takeAim() -> Bool {
+        if hold != nil { return true }
+        guard canTakeAim else { return false }
+        request = nil
+        aim = nil; loading = 0
+        // With a wall close in front of him he offers it the other way.
+        var side = motor.face
+        let ahead = side > 0 ? world.frame.maxX - foot.x : foot.x - world.frame.minX
+        if ahead < 1.6 * h, world.frame.width - ahead > ahead { side = -side }
+        hold = AimHold(side: side, velocity: AimedThrow.ready(side: side, scale: h))
+        chosenAt = time
+        intent = .investigate
+        return true
+    }
+
+    /// Where the player points now, in desktop points. Nil: nowhere yet.
+    package mutating func aimPass(at point: CGPoint?) {
+        guard hold != nil, hold?.thrown == nil else { return }
+        hold?.pointed = point.flatMap { $0.x.isFinite && $0.y.isFinite ? $0 : nil }
+    }
+
+    /// Lets it go: the arm comes forward and the ball leaves along the
+    /// dotted line. False when there is no pass to let go.
+    @discardableResult package mutating func letFly() -> Bool {
+        guard var now = hold, now.thrown == nil, support != nil else { return false }
+        let wanted = wantedThrow(&now)
+        // Let go half way through a turn to the other side.
+        if now.velocity.x * now.side < 0 { now.velocity = wanted }
+        now.thrown = time
+        hold = now
+        return true
+    }
+
+    /// Lowers the ball again without throwing it.
+    package mutating func lowerAim() {
+        guard hold != nil, hold?.thrown == nil else { return }
+        hold = nil
+        nextChoice = max(nextChoice, time + 0.3)
+    }
+
+    /// The dotted line for the pass as it is aimed now, with dots `gap`
+    /// points apart. Nil when none is being aimed.
+    package func passPreview(gap: CGFloat, phase: CGFloat = 0) -> AimedThrow.Trajectory? {
+        guard let now = hold else { return nil }
+        return AimedThrow.trajectory(of: thrownBall(now), in: world, gap: gap, phase: phase)
+    }
+
+    /// Where the ball is when the hand lets go of it.
+    private func throwStart(_ velocity: CGPoint, side: CGFloat) -> CGPoint {
+        let radius = height * AimedThrow.ballRadius
+        let from = PassPose.release(loft: AimedThrow.loft(of: velocity))
+        return CGPoint(
+            x: min(world.frame.maxX - radius, max(world.frame.minX + radius, foot.x + side * from.x * height)),
+            y: max(foot.y + radius, min(world.top - radius, foot.y + from.y * height)))
+    }
+
+    private func thrownBall(_ now: AimHold) -> LooseBall {
+        let power = AimedThrow.draw(for: now.velocity, scale: h)
+        var ball = LooseBall(
+            toy: actor.toy, radius: height * AimedThrow.ballRadius, center: throwStart(now.velocity, side: now.side),
+            speed: now.velocity, spin: 0, twist: -now.side * (26 + 14 * power))
+        ball.angle = atan2(now.velocity.y, now.velocity.x)
+        ball.oval = true
+        return ball
+    }
+
+    /// What the ball should leave with for where the player points, and
+    /// which way that turns the body.
+    private func wantedThrow(_ now: inout AimHold) -> CGPoint {
+        let chest = CGPoint(x: foot.x, y: foot.y + 0.6 * height)
+        // A pointer that is still on the body has pointed at nothing yet.
+        guard let point = now.pointed, point.distance(to: chest) > 0.66 * height else {
+            return AimedThrow.ready(side: now.side, scale: h)
+        }
+        if abs(point.x - foot.x) > 0.14 * height { now.side = point.x > foot.x ? 1 : -1 }
+        // The hand lets go of a high ball and a flat one in different
+        // places. Twice round settles which.
+        var v = now.velocity
+        for _ in 0..<2 { v = AimedThrow.velocity(from: throwStart(v, side: now.side), to: point, scale: h) }
+        return v
+    }
+
+    private mutating func advanceAim(_ dt: CGFloat) {
+        guard var now = hold else { return }
+        guard support != nil, !attached, pass == nil, ride == nil, swing == nil else { hold = nil; return }
+        guard let thrown = now.thrown else {
+            if request != nil { hold = nil; return }
+            let wanted = wantedThrow(&now)
+            now.velocity = now.velocity.interpolate(to: wanted, amount: 1 - exp(-16 * dt))
+            motor.face = now.side
+            hold = now
+            return
+        }
+        motor.face = now.side
+        guard time - thrown >= Double(PassPose.releaseAt) else { return }
+        var game = Pass(side: now.side, windup: 0, start: time, ball: thrownBall(now), home: foot, catchTime: nil)
+        game.byHand = HandThrow(
+            began: thrown, loft: AimedThrow.loft(of: now.velocity), draw: AimedThrow.draw(for: now.velocity, scale: h))
+        pass = game
+        hold = nil
+        nextApproach = 0
+        energy = max(0, energy - 0.03)
+    }
+
+    /// The skeleton is told about the pass from the ball coming up until
+    /// the arm has followed through. See `PassPose`.
+    private mutating func poseAim(_ dt: CGFloat) {
+        var wanted: (draw: CGFloat, loft: CGFloat, clock: CGFloat)?
+        if let now = hold {
+            wanted = (
+                AimedThrow.draw(for: now.velocity, scale: h), AimedThrow.loft(of: now.velocity),
+                CGFloat(now.thrown.map { time - $0 } ?? 0)
+            )
+        } else if let thrown = pass?.byHand, pass?.pickup == nil, time - thrown.began < Double(PassPose.recover) {
+            wanted = (thrown.draw, thrown.loft, CGFloat(time - thrown.began))
+        }
+        guard var pose = motor.pose.pass ?? wanted.map({ PassPose(draw: $0.draw, loft: $0.loft, presence: 0) })
+        else { return }
+        if let wanted {
+            pose.draw = wanted.draw
+            pose.loft = wanted.loft
+            pose.clock = wanted.clock
+            pose.release = PassPose.release(loft: wanted.loft)
+        } else if pose.clock > 0 {
+            // Thrown: the arm goes on through as the body is given back.
+            pose.clock += dt
+        }
+        let k: CGFloat = wanted == nil ? 9 : 14
+        pose.rate += (k * k * ((wanted == nil ? 0 : 1) - pose.presence) - 2 * k * pose.rate) * dt
+        pose.presence = min(1, max(0, pose.presence + pose.rate * dt))
+        motor.pose.pass = wanted == nil && pose.presence < 0.003 ? nil : pose
     }
 }

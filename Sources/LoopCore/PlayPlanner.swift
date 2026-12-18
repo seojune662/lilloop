@@ -10,7 +10,7 @@ struct Ability: Sendable {
     let gravity: CGFloat = 13.4
     init(_ actor: DesktopActor, stage: Stage) {
         self.actor = actor
-        wings = [.mallard, .puffin, .parrot, .owl].contains(actor)
+        wings = [.mallard, .puffin, .parrot, .owl, .jet].contains(actor)
         let values: (CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)
         switch actor {
         case .tabby, .tuxedo, .siamese: values = (2.76, 1.85, 0.86, 1.47, 1.26)
@@ -18,6 +18,9 @@ struct Ability: Sendable {
         case .rabbit: values = (2.26, 1.66, 0.72, 1.22, 0.94)
         case .panda: values = (1.48, 0.76, 0.87, 0.82, 0.79)
         case .football: values = (2.83, 1.19, 0.95, 1.04, 1.17)
+        case .soccer: values = (3.09, 1.31, 0.93, 1.09, 1.21)
+        case .silk: values = (2.69, 1.69, 1.01, 1.73, 1.14)
+        case .jet: values = (2.53, 1.34, 0.92, 1.21, 1.04)
         case .ninja: values = (2.95, 1.62, 1.02, 1.55, 1.15)
         case .astronaut: values = (1.68, 1.2, 0.89, 0.94, 0.87)
         case .robot, .knight, .firefighter: values = (1.84, 1.0, 0.9, 0.97, 0.91)
@@ -402,7 +405,7 @@ struct Curiosity: Sendable {
                 let beyond = familiarity(base, at: leap.end, time: time, scale: h)
                 let momentum: CGFloat = leap.side == facing ? 0.42 : -0.16
                 let affinity: CGFloat =
-                    ability.actor == .football || ability.actor == .ninja ? 0.62 : adventurous ? 0.36 : 0.09
+                    ability.actor.playsBall || ability.actor == .ninja || ability.actor == .silk ? 0.62 : adventurous ? 0.36 : 0.09
                 let bonus = momentum + affinity + 1.89 * draw - 0.45 - 0.62 * (1 - energy)
                 let leverage = value + bonus - 0.53 * beyond - 0.162 * distance
                 plans.append((leverage, leap))
@@ -416,7 +419,7 @@ struct Curiosity: Sendable {
             var score = value + next() * 1.13 - cost
             if facing * plan.side > 0 { score += 0.24 }
             if distance < 0.59 { score -= 0.53 }
-            if ability.actor == .football && plan.intent == .jump { score += min(0.52, distance * 0.25) }
+            if ability.actor.playsBall && plan.intent == .jump { score += min(0.52, distance * 0.25) }
             if plan.intent == .climb { score += adventurous ? 0.62 : 0.32 }
             plans.append((score, plan))
         }

@@ -4,7 +4,7 @@ import LoopCore
 import LoopArt
 
 enum Page: String, Identifiable, CaseIterable, Hashable {
-    case home = "홈", goals = "목표", album = "타임라인", activity = "활동", playground = "놀이터"
+    case home = "홈", goals = "목표", album = "타임라인", activity = "활동", store = "스토어"
     var id: Self { self }
     var icon: String {
         switch self {
@@ -12,7 +12,7 @@ enum Page: String, Identifiable, CaseIterable, Hashable {
         case .goals: "checklist"
         case .album: "calendar.day.timeline.left"
         case .activity: "chart.bar"
-        case .playground: "figure.run"
+        case .store: "bag"
         }
     }
 }
@@ -109,7 +109,10 @@ final class Model {
     @ObservationIgnored var onRecall: (() -> Void)?
     @ObservationIgnored var onPreview: (() -> Void)?
     @ObservationIgnored var onCourse: ((Course, DesktopActor) -> Void)?
+    @ObservationIgnored var onTrick: ((PlayRequest) -> Void)?
     @ObservationIgnored var onFreePlay: ((DesktopActor) -> Void)?
+    /// 돌아다니기 was switched on: set off now, not at the next idle beat.
+    @ObservationIgnored var onRoam: (() -> Void)?
     var playStatus: String?
     @ObservationIgnored var onStagePreview: ((Stage) -> Void)?
     @ObservationIgnored var previewAnchor: (() -> CGRect?)?
@@ -136,7 +139,7 @@ final class Model {
         self.store = store
         self.now = now
         selectedDay = Day(now)
-        growth = game.growth(on: Day(now))
+        growth = Self.projection(game, on: Day(now))
         if store != nil { save() }
     }
 
@@ -152,8 +155,27 @@ final class Model {
     var goals: [Goal] { game.todaysGoals(today) }
     var family: [FamilyMember] { person.relatives(at: now) }
     var together: Int { max(1, Day(person.metAt).distance(to: today) + 1) }
+    /// The character on the desktop, and in the window.
+    var actor: DesktopActor { space.character }
+    var owned: [DesktopActor] { game.owned }
+    /// Whether the baby is growing up. Off unless the player turns it on.
+    var grows: Bool { person.clock.isGrowing }
+    /// Words belong to the person. A cat or a robot answers with its body.
+    var speaks: Bool { actor == .original && stage != .baby }
+    var actions: [ActorAction] { actor.actions(stage: stage) }
+    /// What it is, under the name: the kind of character, and for someone
+    /// who is growing up, how far along.
+    var kind: String {
+        guard actor == .original else { return actor.title }
+        return stage != .baby ? "\(stage.title) · \(person.clock.label(now))" : actor.title
+    }
+    /// The name of a character in the player's own lists. The person is
+    /// called by the age they have reached.
+    func title(of actor: DesktopActor) -> String {
+        actor == .original && stage != .baby ? stage.title : actor.title
+    }
     var line: String {
-        if stage == .baby { return "" }
+        if !speaks { return "" }
         if let reaction { return reaction.text }
         return Lines.greeting(stage: stage, growth: growth, firstDay: together == 1)
     }
@@ -189,12 +211,17 @@ final class Model {
         let memories = game.companion.advance(to: date)
         if let latest = memories.last {
             dirty = true
-            notify("타임라인에 새 기록이 추가되었습니다.")
+            if Feature.journal { notify("타임라인에 새 기록이 추가되었습니다.") }
             switch latest.kind {
             case .birthday(let stage):
+                // Growing up is the baby's. Under another character the day
+                // is recorded and nothing is said about it.
+                guard Feature.journal || game.announcesGrowth else { break }
+                if !Feature.journal { notify("\(name.subject) \(stage.title) 단계가 되었습니다.") }
                 onAnnounce?("\(name) · \(stage.title)", "\(person.clock.label(date).subject) 되었습니다.")
             case .family(let event):
-                onAnnounce?("\(name) · \(event.age)세", event.title)
+                // The family's days are told on the timeline, which is put away.
+                if Feature.journal { onAnnounce?("\(name) · \(event.age)세", event.title) }
             }
             onPreferencesChanged?()
         }
@@ -208,11 +235,19 @@ final class Model {
     }
 
     private func refresh() {
-        let revised = game.growth(on: today)
+        let revised = Self.projection(game, on: today)
         if growth != revised { growth = revised }
+    }
+    /// With goals and the activity record put away nothing can move the
+    /// scores, so an old record must not leave the character tired either.
+    private static func projection(_ game: Game, on day: Day) -> Growth {
+        Feature.journal ? game.growth(on: day) : Game(now: game.companion.metAt).growth(on: day)
     }
 
     func update(_ change: (inout Game) -> Void) {
+        // There is no character yet. A menu left open on the first screen
+        // changes nothing; a name and a starter are what begin the game.
+        guard setup != .firstMeeting else { return }
         let previousPreferences = prefs, previousPrivacy = privacy
         change(&game)
         refresh()
@@ -318,8 +353,8 @@ final class Model {
         selection += 1
         let next = Reaction(
             action: action,
-            text: stage == .baby ? "" : (response ?? Lines.say(action, game: game, at: now, choice: selection)),
-            mature: action == .tease && game.mayTease(at: now), visitor: visitor)
+            text: speaks ? (response ?? Lines.say(action, game: game, at: now, choice: selection)) : "",
+            mature: speaks && Feature.journal && action == .tease && game.mayTease(at: now), visitor: visitor)
         reaction = next
         onReaction?(next)
         clearReaction?.cancel()
@@ -327,6 +362,37 @@ final class Model {
             do { try await Task.sleep(for: .seconds(visitor == nil ? 4.5 : 7.0)) } catch { return }
             self?.reaction = nil
         }
+    }
+
+    func perform(_ action: ActorAction) {
+        if action.effect == .talk {
+            showWindow?()
+            sheet = .talk
+        } else {
+            react(action.response)
+        }
+    }
+
+    /// The store. Nothing has a price yet, so getting one is immediate.
+    func acquire(_ actor: DesktopActor) {
+        guard !game.owns(actor) else { return }
+        guard actor.price == nil else { return notify("아직 구입할 수 없습니다.") }
+        update { $0.acquire(actor) }
+        notify("\(actor.title.object) 받았습니다.")
+    }
+
+    func use(_ actor: DesktopActor) {
+        guard game.owns(actor) else { return }
+        update { game in
+            game.use(actor)
+            game.preferences.showCompanion = true
+        }
+    }
+
+    func setGrowing(_ on: Bool, at date: Date = Date()) {
+        guard on != grows else { return }
+        tick(at: date, force: true)
+        update { $0.companion.setGrowing(on, at: now) }
     }
 
     func notify(_ text: String) {
@@ -388,6 +454,82 @@ final class Model {
         refresh()
         page = .home
         if mode != .edit { showTip = true }
+        onPreferencesChanged?()
+    }
+
+    /// The first run asks for a name and one of the two free characters.
+    func begin(name: String, with starter: DesktopActor, look: Look, at date: Date = Date()) {
+        // Choosing a starter is for a first meeting. An earlier save goes on
+        // with the character it wore: `resume`.
+        guard setup == .firstMeeting, !CharacterIdentity.clean(name).isEmpty, DesktopActor.starters.contains(starter)
+        else { return }
+        now = date
+        selectedDay = Day(date)
+        var proposed = game
+        proposed.begin(name: name, with: starter, look: look, at: date, firstLaunch: true)
+        open(proposed)
+    }
+
+    /// An earlier save continues: its name can be corrected, and its
+    /// character, look, age and records stay as they were.
+    func resume(name: String, at date: Date = Date()) {
+        guard setup == .previousVersion, !CharacterIdentity.clean(name).isEmpty else { return }
+        tick(at: date, force: true)
+        var proposed = game
+        proposed.resume(name: name)
+        open(proposed)
+    }
+
+    /// Nothing is in effect until it has been written.
+    private func open(_ proposed: Game) {
+        if let store {
+            do {
+                try store.save(proposed)
+                dirty = false
+                latestSave = Date()
+                lastSaveError = nil
+            } catch {
+                notify("저장할 수 없습니다. \(error.localizedDescription)")
+                return
+            }
+        }
+        game = proposed
+        setup = nil
+        refresh()
+        page = .home
+        showTip = true
+        onPreferencesChanged?()
+    }
+
+    /// The baby's look, photos and whether it grows up.
+    func finishLook(
+        _ identity: CharacterIdentity, pictures: PersonalAlbum, growing: Bool, pace: Pace, startOver: Bool = false,
+        at date: Date = Date()
+    ) {
+        guard setup == .edit, identity.features != nil else { return }
+        tick(at: date, force: true)
+        var proposed = game
+        proposed.companion.identity = identity
+        proposed.portraits = pictures.index
+        if startOver { proposed.companion.startOver(at: date) }
+        proposed.companion.changePace(pace, at: date)
+        proposed.companion.setGrowing(growing, at: date)
+        if let store {
+            do {
+                let cleaned = try pictures.commit(game: proposed, to: store, replacing: game.portraits)
+                dirty = false
+                latestSave = Date()
+                lastSaveError = nil
+                if !cleaned { notify("이전 사진 파일 일부를 지우지 못했습니다. 설정에서 저장 폴더를 확인하십시오.") }
+            } catch {
+                notify("저장할 수 없습니다. \(error.localizedDescription)")
+                return
+            }
+        }
+        photos = pictures
+        game = proposed
+        setup = nil
+        refresh()
         onPreferencesChanged?()
     }
 

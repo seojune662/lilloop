@@ -4,7 +4,7 @@ import simd
 
 struct Avian: Rigging {
     let actor: DesktopActor
-    private struct Study {
+    struct Study {
         var height: Float = 0.69, aspect: Float = 1.088
         var hip = xy(0.464, 0.736), shoulder = xy(0.67, 0.456), head = xy(0.712, 0.246)
         var leg = xy(0.484, 0.929), toes = xy(0.567, 0.962)
@@ -111,6 +111,7 @@ struct Avian: Rigging {
             ]
         default: break
         }
+        Cast.member(actor, stage: .adult, look: .first).tune(&a)
         self.s = a
     }
     func build(_ mesh: inout Skin) {
@@ -131,6 +132,13 @@ struct Avian: Rigging {
             mesh.ovoid(
                 near ? .footL : .footR, 0, s.toes, xy(0.122, 0.028), V(0.065, 0.018, 0.04), offset: V(0.031, 0, 0))
         }
+        // The outstretched wing keeps the study's measured planform, but
+        // has overlapping, rounded feather edges instead of a single foil.
+        if actor != .chick && actor != .mallard && actor != .penguin {
+            Plumage.contour(&mesh, bones: [.wingL, .wingR], density: 3900,
+                            length: 0.025, width: 0.009, lift: 0.0020,
+                            flow: V(-0.8, -0.45, 0), salt: actor == .owl ? 31 : 37)
+        }
     }
 
     func pose(_ m: LiveMotion, view: SurfaceView) -> Skeleton {
@@ -148,11 +156,32 @@ struct Avian: Rigging {
             -0.038 + 0.022 * sin(d.phase) * walk,
             s.height * (1 - s.hip.y) - 0.01 + bob - 0.058 * d.load + 0.097 * flying)
         let nod = d.gaze * 0.25 + 0.072 * d.dtail
+        // Free-play toys use the finished sculpted bills. The photographic
+        // study landmarks remain the contract for the existing repertoires.
+        let liveToy = abs(m.ballGesture) > 0.001 && m.touch > 0
+        var objectBill = V(bill.x, bill.y, 0)
+        if liveToy {
+            switch actor {
+            case .owl: objectBill = V(0.181, -0.014, 0)
+            case .puffin: objectBill = V(0.188, -0.035, 0)
+            case .chick: objectBill = V(0.178, 0.014, 0)
+            case .penguin: objectBill = V(0.239, 0.030, 0)
+            case .parrot: objectBill = V(0.185, -0.025, 0)
+            case .mallard:
+                let a = MallardCast.Manner(m), hinge = MallardCast.Plan.atlas
+                let tip = MallardCast.Plan.nib - hinge
+                objectBill = V(hinge.x, hinge.y, 0) + ry(a.yaw) * rz(a.nod) * rx(a.roll) * V(tip.x, tip.y + 0.001, 0)
+            default: break
+            }
+        }
+        let normalYaw = -d.yaw * (actor == .owl ? 2.5 : 1)
+        let headYaw = liveToy ? mixf(normalYaw, atan2(objectBill.z, objectBill.x), d.touch) : normalYaw
+        let aimingBill = ry(headYaw) * objectBill
         var peck: Float = 0, shift: Float = 0
         if d.touch > 0.001 {
             let back = (s.shoulder - s.hip) * s.ratio
             let neck = (s.head - s.shoulder) * s.ratio
-            let beak = bill
+            let beak = liveToy ? UV(aimingBill.x, aimingBill.y) : bill
             func tip(_ amount: Float) -> UV {
                 let a = rest - 0.76 * amount
                 return stand - UV(0, 0.045 * amount) + turned(back, a)
@@ -161,7 +190,7 @@ struct Avian: Rigging {
             }
             // Find the pitch that places this species' bill on the top
             // of the object. Stop short when outside its reach.
-            let tipOffset: Float = actor == .owl ? 0.045 : actor == .parrot ? -0.023 : -0.009
+            let tipOffset: Float = liveToy ? 0 : actor == .owl ? 0.045 : actor == .parrot ? -0.023 : -0.009
             let y = max(0, d.aim.y) + tipOffset
             var lower: Float = 0, upper: Float = 1.255
             for _ in 0..<11 {
@@ -186,14 +215,16 @@ struct Avian: Rigging {
             + UV(thrust, 0)
         sk.set(.trunk, pivot, 0, theta, turn: 0.36 * side, tilt: side)
         sk.length(.neck, shoulder, head, 0, simd_length((s.head - s.shoulder) * s.ratio))
-        sk.set(.head, head, 0, nod + 0.18 * theta - 0.911 * peck, turn: -d.yaw * (actor == .owl ? 2.5 : 1))
+        sk.set(.head, head, 0, nod + 0.18 * theta - 0.911 * peck, turn: headYaw)
         for near in [false, true] {
             let sign: Float = near ? 1 : -1
             let gain: Float = near ? 1 : 0.788
             let expose = sat(flying + d.grip + 0.095 * walk + 0.17 * abs(d.wobble))
             let tilt = sign * (0.709 - 0.452 * cos(d.flutter) * flying)
             let wingAngle = 1.3 - expose * (0.795 + 0.768 * cos(d.flutter)) - (actor == .parrot ? 0.14 * flying : 0)
-            let scale = 0.06 + 0.94 * expose
+            // A penguin's flipper is visible at rest and folds against the
+            // ribs; its rigid swimming surface does not retract to a point.
+            let scale = actor == .penguin ? 0.82 + 0.18 * expose : 0.06 + 0.94 * expose
             let basis = rz(wingAngle) * rx(tilt) * ry(sign * 0.247)
             sk.set(
                 near ? .wingL : .wingR, point3(shoulder, sign * (0.065 + 0.06 * expose)), rot: basis,
@@ -204,11 +235,32 @@ struct Avian: Rigging {
             toe = mix2(toe, pivot + UV(-0.114 - d.stretch * 0.04 + 0.021 * sign, -0.083), flying)
             toe = mix2(toe, d.hand + UV(sign * 0.022, 0.018), d.grip * ease((0.4 - d.hand.y) * 4))
             let length = s.height * (s.leg.y - s.hip.y)
+            let footAngle = step.toe * walk * 0.51 - 1.91 * flying
+            // Keep the stride within the overlap built into the two leg
+            // segments. Long photographic feet otherwise outran the
+            // capped shaft scaling, leaving a gap at the hock or ankle.
+            let grounded = (1 - ease(d.air / 0.16)) * (1 - ease(flying / 0.16)) * (1 - ease(d.grip / 0.16))
+            let front: Float = actor == .parrot ? 0.091 : actor == .chick ? 0.105 : actor == .owl ? 0.104 : 0.116
+            let back: Float = actor == .parrot ? 0.091 : actor == .chick ? 0.052 : actor == .owl ? 0.073 : 0.032
+            let sole: Float = actor == .parrot ? 0.024 : actor == .mallard ? 0.020 : 0.019
+            // Rock over the entire toe or heel. Keep this through the
+            // first part of takeoff, while the toes curl and the flight
+            // pitch develops faster than the body gains ground clearance.
+            let clearance = sole * abs(cos(footAngle)) + front * max(0, -sin(footAngle))
+                + back * max(0, sin(footAngle)) + 0.001
+            let contact = (1 - ease(d.air / 0.75)) * (1 - ease(d.grip / 0.16))
+            toe.y = mixf(toe.y, max(toe.y, clearance), contact)
+            if grounded > 0.001 {
+                let reach = length * 1.21 * 1.15
+                let vertical = toe.y - pivot.y
+                let horizontal = sqrt(max(0.0001, reach * reach - vertical * vertical))
+                toe.x = mixf(toe.x, min(pivot.x + horizontal, max(pivot.x - horizontal, toe.x)), grounded)
+            }
             let knee = Skeleton.hinge(pivot, toe, length * 0.65, length * 0.56, -1)
             let z = sign * 0.044
             sk.length(near ? .thighL : .thighR, pivot, knee, z, length * 0.65, gain: gain)
             sk.length(near ? .calfL : .calfR, knee, toe, z, length * 0.56, gain: gain)
-            sk.set(near ? .footL : .footR, toe, z, step.toe * walk * 0.51 - 1.91 * flying, gain: gain)
+            sk.set(near ? .footL : .footR, toe, z, footAngle, gain: gain)
         }
         return sk
     }

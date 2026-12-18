@@ -76,6 +76,13 @@ package struct DesktopOptions: Codable, Sendable, Equatable {
         get { followCursor ?? true }
         set { followCursor = newValue ? nil : false }
     }
+    /// 장난 모드. Absent means off: only a player who turned it on has a
+    /// character that really moves things in other apps' windows.
+    private var mischief: Bool?
+    package var meddles: Bool {
+        get { mischief ?? false }
+        set { mischief = newValue ? true : nil }
+    }
     package var actor: DesktopActor?
     package var character: DesktopActor {
         get { actor ?? .original }

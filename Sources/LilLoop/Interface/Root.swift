@@ -43,7 +43,7 @@ private struct Browser: View {
                 case .goals: GoalsPage()
                 case .album: Timeline()
                 case .activity: ActivityPage()
-                case .playground: PlaygroundPage()
+                case .store: StorePage()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -57,7 +57,7 @@ private struct Sidebar: View {
     var body: some View {
         let open = model.goals.filter { !$0.isDone(model.today) }.count
         List(selection: Binding<Page?>(get: { model.page }, set: { if let page = $0 { model.page = page } })) {
-            ForEach(Page.allCases) { page in
+            ForEach(Page.shown) { page in
                 Label(page.rawValue, systemImage: page.icon).tag(page)
                     .badge(page == .goals ? open : 0)
             }
@@ -71,8 +71,7 @@ private struct Sidebar: View {
                     Avatar(size: 36).background(Anchor(model: model))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(model.name).font(.headline).lineLimit(1)
-                        Text("\(model.stage.title) · \(model.person.clock.label(model.now))")
-                            .caption().lineLimit(1)
+                        Text(model.kind).caption().lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -81,35 +80,34 @@ private struct Sidebar: View {
             }
             .buttonStyle(.plain).help("이름 변경")
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Divider()
-                Toggle(
-                    "데스크톱에 표시",
-                    isOn: Binding(
-                        get: { model.prefs.showCompanion }, set: { model.set(\Preferences.showCompanion, $0) })
-                )
-                .toggleStyle(.switch).controlSize(.small)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help("다른 앱 위에 캐릭터 표시")
-                Text("함께한 지 \(model.together)일").caption()
-            }
-            .padding(.horizontal, 14).padding(.bottom, 12)
-        }
     }
 }
 
-/// The head of the current portrait in a small circle.
+/// The current character in a small circle: the head of the person's
+/// portrait, or the whole of any other figure.
 struct Avatar: View {
     @Environment(Model.self) private var model
     @Environment(\.loopLook) private var look
     var size: CGFloat = 36
     var body: some View {
+        if model.actor == .original {
+            portrait
+        } else {
+            ActorPicture(actor: model.actor, pixels: 144, kit: model.prefs.uniform(for: model.actor))
+                .padding(size * 0.12)
+                .frame(width: size, height: size)
+                .background(Color.primary.opacity(0.07))
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.12)))
+                .accessibilityHidden(true)
+        }
+    }
+    private var portrait: some View {
         let stage = model.stage
         let image = model.photos.pictures[stage]?.image ?? Images.get(.portrait(stage.rawValue), look: look)
         let aspect = CGFloat(image.width) / CGFloat(max(1, image.height))
         let width = size * (stage == .baby ? 1.5 : 1.9)
-        Image(decorative: image, scale: 1).resizable().interpolation(.high)
+        return Image(decorative: image, scale: 1).resizable().interpolation(.high)
             .frame(width: width, height: width / aspect)
             .offset(y: size * 0.1)
             .frame(width: size, height: size, alignment: .top)

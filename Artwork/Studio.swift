@@ -159,11 +159,21 @@ package final class Studio: @unchecked Sendable {
         return render(key, pixels: pixels) { Sculpture.actor(features, pose) }
     }
 
-    package func draw(_ pose: PortraitPose, actor: DesktopActor, jump: Bool = false, pixels: Int = 384)
+    package func draw(_ pose: PortraitPose, actor: DesktopActor, jump: Bool = false, pixels: Int = 384,
+        kit: SportsKit? = nil)
         -> RenderedFigure?
     {
         guard actor != .original else { return nil }
-        if let photo = ActionPhotos.shared.frame(actor, pose, jump: jump) { return photo }
+        if actor.modeled || (actor.playsBall && kit != nil) {
+            let kit = kit ?? SportsKit()
+            let key = "rig/\(actor.rawValue)/\(kit.appearanceID)/\(pose.view.rawValue)/\(pose.motion.rawValue)/\(pose.tick)/\(pose.glance)/\(jump)/\(pixels)" as NSString
+            if let cached = frames.object(forKey: key) { return cached.frame }
+            if let frame = Kinetic.shared.portrait(pose, actor: actor, jump: jump, pixels: pixels, kit: kit) {
+                frames.setObject(Tile(frame), forKey: key, cost: frame.image.width * frame.image.height * 5)
+                return frame
+            }
+        }
+        if !actor.modeled, let photo = ActionPhotos.shared.frame(actor, pose, jump: jump) { return photo }
         // An unpackaged developer build may be missing a photo sheet.
         // Retain its articulated fallback. A release must pass checkPhotos().
         let key = "\(actor.rawValue)/\(pose.view.rawValue).\(pose.motion.rawValue).\(pose.tick).\(pose.glance).\(pose.yaw).\(jump).\(pixels)" as NSString

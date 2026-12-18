@@ -127,9 +127,44 @@ private func close(_ a: CGRect, _ b: CGRect, _ slack: CGFloat = 1) -> Bool {
 
         let map = reading.landmarks(source: 7, number: 9)
         #expect(map.window == bounds && map.source == 7 && map.number == 9)
+        #expect(map.uprights.contains { close($0, screen(upright)) })
+        let yard = Playground(visible: bounds, height: 64)
+        let field = Playfield(Terrain(yard: yard, maps: [map]))
+        #expect(field.poles.contains { close($0.rect, screen(upright)) })
+        #expect(!field.rails.contains { $0.perch?.frame == screen(upright) })
         let caption = map.elements.first { $0.kind == .text && screen(button).contains($0.rect) }
         #expect(caption != nil)
         #expect(caption?.isCaption(in: map) == true)
+    }
+
+    @Test func oneDrawnDividerCanSupportBothHandsAndReturnAThrow() throws {
+        // The only input is the generated picture. No foothold or pole is
+        // passed to the simulation by the fixture.
+        var sheet = Sheet(bounds.size)
+        let stroke = CGRect(x: 322, y: 17, width: 1, height: 260)
+        sheet.fill(stroke, 72)
+        let image = try #require(sheet.image)
+        let reading = try #require(CensusReading.pixels(image, bounds: bounds))
+        let yard = Playground(visible: bounds, height: 80)
+        let world = Terrain(yard: yard, maps: [reading.landmarks(source: 8, number: 12)])
+        let home = yard.ground(at: bounds.minX + 114)
+        var climber = PlaySimulation(in: world, from: home, actor: .firefighter, seed: 3)
+        var passer = PlaySimulation(in: world, from: home, actor: .football, seed: 7)
+        let climb = climber.play(.pole, at: CGPoint(x: screen(stroke).midX, y: screen(stroke).midY))
+        let pass = passer.play(.bank)
+        #expect(climb && pass)
+        var high = home.y, contactX = home.x, caught = false
+        for _ in 0..<1450 {
+            climber.advance(by: PlaySimulation.step)
+            passer.advance(by: PlaySimulation.step)
+            if climber.isOnPole { high = max(high, climber.foot.y) }
+            if let ball = passer.looseBall { contactX = max(contactX, ball.center.x + ball.radius) }
+            caught = caught || passer.motion.catching > 0.95
+            if high > home.y + 100 && !climber.isOnPole && passer.returns > 0 { break }
+        }
+        #expect(high > home.y + 100 && !climber.isOnPole)
+        #expect(abs(contactX - screen(stroke).minX) < 6)
+        #expect(caught && passer.banks == 1 && passer.returns == 1)
     }
 
     @Test func aPictureOfTheWindowIsReadTheSameWay() throws {

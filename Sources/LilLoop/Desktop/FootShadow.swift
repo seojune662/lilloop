@@ -8,10 +8,18 @@ struct FootShadow {
     struct Patch {
         let rect: CGRect
         let opacity: CGFloat
+        let image: CGImage
+
+        init(_ contact: GroundContact) {
+            rect = contact.rect
+            opacity = 1
+            image = contact.image
+        }
 
         init(_ x: CGFloat, _ y: CGFloat, width: CGFloat, depth: CGFloat, opacity: CGFloat) {
             rect = CGRect(x: x - width / 2, y: y - depth / 2, width: width, height: depth)
             self.opacity = opacity
+            image = FootShadow.falloff
         }
     }
 
@@ -52,7 +60,7 @@ struct FootShadow {
         return context.makeImage()!
     }()
 
-    init?(_ frame: CompanionPanel.Frame, actor: DesktopActor, width: CGFloat) {
+    init?(_ frame: CompanionPanel.Frame, actor: DesktopActor, width: CGFloat, figure: RenderedFigure? = nil) {
         guard let pose = frame.figure, pose.view == .wall, frame.height > 0 else { return nil }
         let p = frame.foot, h = frame.height, sign: CGFloat = frame.flip ? -1 : 1
         let span = min(1.15, max(0.39, width / h * 0.88))
@@ -94,7 +102,19 @@ struct FootShadow {
             // Air increases the light source's apparent footprint. Lose
             // the dense, narrow occlusion as soon as the feet leave.
             let w = frame.airborne ? (actor.wearsGear || actor.isBird ? 0.55 : 1.0) : span
-            contact = Patch(p.x, floor, width: w * h, depth: 0.075 * h, opacity: 0.55 * max(0, 1 - 6 * air))
+            if let figure, frame.live != nil, frame.rotation == 0 {
+                let r = figure.rect
+                let at = frame.visualFoot
+                let box = CGRect(x: at.x + r.minX * h, y: at.y + r.minY * h + frame.lift,
+                                 width: r.width * h, height: r.height * h)
+                if let strip = figure.groundContact(in: box, floor: floor, height: h) {
+                    contact = Patch(strip)
+                } else {
+                    contact = Patch(p.x, floor, width: 0, depth: 0, opacity: 0)
+                }
+            } else {
+                contact = Patch(p.x, floor, width: w * h, depth: 0.075 * h, opacity: 0.55 * max(0, 1 - 6 * air))
+            }
             cast = Patch(
                 p.x + h * (0.115 + 0.19 * air), floor - 0.012 * h,
                 width: (w + 0.35 + 0.28 * air) * h, depth: (0.165 + 0.16 * air) * h,

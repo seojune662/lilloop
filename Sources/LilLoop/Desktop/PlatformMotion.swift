@@ -57,6 +57,7 @@ extension Director {
     func finishPending(at time: Double, in yard: Playground) -> Double? {
         guard let (pointer, start, when) = pendingDrop else { return nil }
         let world = terrain(in: yard, pointer: pointer)
+        if grabDivider(pointer, in: world, now: time) { return nil }
         let direct = world.direct(pointer: pointer, grip: start)
         let budget = waitingForBoxes?() == true ? 0.34 : 0.14
         if direct == nil && time - when < budget
@@ -178,7 +179,7 @@ extension Director {
             let sitting: CGRect? =
                 options.character == .original
                 ? Art.photo(pose, look: panel.look)?.rect
-                : Studio.shared.draw(pose, actor: options.character)?.rect
+                : Studio.shared.draw(pose, actor: options.character, kit: model.prefs.uniform(for: options.character))?.rect
             if seat.isWindow, strideOnEdge == nil, panel.poseInFlight == nil, !personal, !reduced, let sitting, sitting.minY < 0 {
                 // The feet already hang below the window. Preserve the hip
                 // position on frame zero, and never skip a close lower lip.

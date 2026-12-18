@@ -60,6 +60,7 @@ package struct Foothold: Sendable, Equatable {
 package struct Playfield: Sendable {
     package let terrain: Terrain
     package let rails: [Foothold]
+    package let poles: [PlayPole]
     package var ground: Foothold { rails[0] }
     var top: CGFloat { terrain.field.visible.maxY - 4 }
     var frame: CGRect { terrain.field.visible }
@@ -158,6 +159,9 @@ package struct Playfield: Sendable {
             add(map.window, nil)
         }
         self.terrain = world; self.rails = rails; byID = indices
+        poles = world.maps.flatMap { map in
+            map.visibleUprights(in: screen).map { PlayPole(rect: $0, map: map) }
+        }
     }
 
     func match(_ old: Foothold, x: CGFloat) -> (Foothold, CGFloat)? {

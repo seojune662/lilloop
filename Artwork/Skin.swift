@@ -24,6 +24,12 @@ enum Bone: Int, CaseIterable {
     case tail0, tail1, tail2, tail3, tail4, tail5, tail6, tail7, tail8, tail9, tail10, tail11
     case cloth0, cloth1, cloth2, cloth3, cloth4, cloth5, cloth6, cloth7, cloth8
     case cloth9, cloth10, cloth11, cloth12, cloth13, cloth14, cloth15, cloth16
+    /// Spare joints for what one character has and its rig does not: a
+    /// prop, fingers, an eyelid. Out of sight unless its cast member puts
+    /// them somewhere. See Cast/Cast.swift.
+    case prop0, prop1, prop2, prop3, prop4, prop5, prop6, prop7, prop8, prop9, prop10, prop11
+    case prop12, prop13, prop14, prop15, prop16, prop17, prop18, prop19, prop20, prop21, prop22, prop23
+    static let prop: [Bone] = Array(allCases[prop0.rawValue...prop23.rawValue])
     static let cloth: [Bone] = Array(allCases[cloth0.rawValue...cloth16.rawValue])
     static let tail: [Bone] = [
         .tail0, .tail1, .tail2, .tail3, .tail4, .tail5, .tail6, .tail7, .tail8, .tail9, .tail10, .tail11,
@@ -42,6 +48,8 @@ struct Skeleton {
     var joints = [JointTransform](repeating: JointTransform(), count: Bone.allCases.count)
     var view: Rotation
     var frame = V.zero
+    /// The made length of each limb segment, as the rig last gave it.
+    var rests = [Float](repeating: 0, count: Bone.allCases.count)
     init(_ motion: LiveMotion, view: SurfaceView = .wall) {
         self.view = ry(-Float(motion.heading))
         if view == .floor {
@@ -63,6 +71,7 @@ struct Skeleton {
     }
     mutating func length(_ bone: Bone, _ a: UV, _ b: UV, _ z: Float, _ rest: Float, gain: Float = 1) {
         let d = b - a
+        rests[bone.rawValue] = rest
         set(bone, a, z, angleDown(d), span: max(0.52, min(1.20, simd_length(d) / max(0.001, rest))), gain: gain)
     }
     /// Two-link inverse kinematics with an explicit knee or elbow pole.
@@ -160,6 +169,17 @@ struct Textiles {
 struct MeshPoint {
     var point, normal, uv: V4
 }
+/// A translucent medium follows a bone just like a piece of solid equipment.
+/// Centers and radii stay local. The Metal pass uses the same two float4s.
+struct AirVolume {
+    // Keep the order in sync with MediumKind in Kinetic.metal.
+    enum Medium: Int {
+        case water, foam, vapor, flame, ember, spray, scanner, spark, exhaust, dust, mist
+    }
+    var center, radii: V4
+    var joint: Int { Int(center.w) }
+    var point: V { V(center.x, center.y, center.z) }
+}
 struct Region {
     var min = V(repeating: .infinity)
     var max = V(repeating: -.infinity)
@@ -171,10 +191,21 @@ struct Region {
 struct Skin {
     var vertices = [MeshPoint]()
     var indices = [UInt32]()
+    var volumes = [AirVolume]()
     var regions = [Region](repeating: Region(), count: Bone.allCases.count)
     let textile: Textiles
     init(_ textile: Textiles) { self.textile = textile }
     subscript(_ i: Int) -> Swatch { textile.swatches[i] }
+    mutating func volume(_ bone: Bone, _ medium: AirVolume.Medium, at point: V, radii: V) {
+        volumes.append(AirVolume(center: V4(point, Float(bone.rawValue)), radii: V4(radii, Float(medium.rawValue))))
+        regions[bone.rawValue].add(point - radii)
+        regions[bone.rawValue].add(point + radii)
+    }
+    /// The bounding ellipsoid extends inside the nozzle so the plume can
+    /// begin with a circular mouth instead of a pointed tip.
+    mutating func exhaust(_ bone: Bone, width: Float, length: Float) {
+        volume(bone, .exhaust, at: V(0,-0.43 * length,0), radii: V(width,0.59 * length,width))
+    }
     struct Face {
         var swatch: Int
         var middle: UV
@@ -272,10 +303,26 @@ struct Skin {
         let opticalAxis = band.isEmpty ? 0.5 : band[band.count / 2]
         if face?.fitted == true {
             let measures = sampleRows
-            for j in 2..<(rows - 1) {
-                sampleRows[j].3 =
-                    (measures[j - 2].3 + 2 * measures[j - 1].3 + 3 * measures[j].3 + 2 * measures[j + 1].3
-                        + measures[j + 2].3) / 9
+            // A silhouette rounded to whole source pixels would turn into
+            // alternating dark and bright stripes on a rotating cheek.
+            for j in 1..<rows {
+                var section = V.zero
+                for offset in -3...3 {
+                    let p = measures[min(rows, max(0, j + offset))]
+                    section += V(p.1, p.2, p.3) * (Float(4 - abs(offset)) / 16)
+                }
+                sampleRows[j].1 = section.x
+                sampleRows[j].2 = section.y
+                sampleRows[j].3 = section.z
+            }
+            // Roll the last few rings under the jaw. Their source still
+            // includes the neck, which has its own moving geometry.
+            for j in 0...rows {
+                let t = Float(j) / Float(rows)
+                let end = ease((t - 0.895) / 0.105)
+                let taper = 1 - 0.92 * end * end
+                sampleRows[j].2 *= taper
+                sampleRows[j].3 *= taper
             }
         }
         let center = 0.5 * (end + start)
@@ -304,6 +351,9 @@ struct Skin {
                     uv.x = min(area.x + area.y, max(area.x - area.y, u))
                 }
                 second = faceMat.tex(uv)
+                // A fitted portrait has a calibrated front projection. The vertex
+                // shader takes over from the side photograph before three-quarter view.
+                if face.fitted { second.x += 2 }
             }
             return (point, normal, sideUV, second)
         }

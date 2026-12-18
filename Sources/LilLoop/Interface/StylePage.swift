@@ -2,25 +2,27 @@ import SwiftUI
 import LoopArt
 import LoopCore
 
-/// Heritage is selected first. Photo, name and pace are always editable,
-/// even if a person chose multiple origins or typed their own.
+/// The baby's face, its own photographs, and whether it grows up. Any face
+/// can be chosen; none of them says anything about a background.
 struct StylePage: View {
     @Binding var draft: ProfileDraft
     @Binding var stage: Stage
     let album: PersonalAlbum
     let openPhotos: () -> Void
     let compact: Bool
-    let changed: () -> Void
+    @Binding var growing: Bool
+    @Binding var startOver: Bool
+    /// The age it is shown at now, and whether it has grown past the start.
+    let present: Stage
+    let grown: Bool
     @State private var overhead = false
     @State private var bright = false
-    @FocusState private var focused: Bool
     private var personal: CGImage? { album.pictures[stage]?.image }
     private var looks: [Look] { OriginChoice.gallery.map(\.sample) }
     private func select(_ look: Look) {
         draft.look = look
         draft.features = .preset(look)
         bright = false
-        changed()
     }
 
     var body: some View {
@@ -28,30 +30,9 @@ struct StylePage: View {
             HStack(alignment: .top, spacing: compact ? 20 : 26) {
                 preview.frame(width: proxy.size.width * 0.42)
                 VStack(alignment: .leading, spacing: compact ? 10 : 14) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("이름").font(.headline)
-                        HStack(spacing: 8) {
-                            TextField("이름", text: $draft.name, prompt: Text("열 글자까지"))
-                                .textFieldStyle(.roundedBorder).labelsHidden().focused($focused)
-                                .accessibilityLabel("이름")
-                                .onChange(of: draft.name) { _, text in
-                                    if text.count > 10 { draft.name = String(text.prefix(10)) }
-                                }
-                            Button {
-                                let names = [
-                                    "Milo", "River", "Sol", "Lola", "Lumi", "Noa", "Kai", "Alma", "Elio", "Uma", "Zuri",
-                                    "Nico", "Maya", "Indie", "Rio",
-                                ]
-                                draft.name = names.filter { $0 != draft.name }.randomElement() ?? "Sol"
-                            } label: {
-                                Label("추천", systemImage: "dice")
-                            }
-                            .help("이름 추천")
-                        }
-                    }
                     HStack(alignment: .firstTextBaseline) {
                         Text("모습").font(.headline)
-                        Text(personal == nil ? "배경과 상관없이 고를 수 있습니다." : "이 시기는 등록한 내 사진으로 표시됩니다.").caption()
+                        if personal != nil { Text("이 시기는 등록한 내 사진으로 표시됩니다.").caption() }
                         Spacer()
                         Button {
                             select(looks.filter { $0 != draft.look }.randomElement() ?? .fifth)
@@ -98,14 +79,45 @@ struct StylePage: View {
                                 systemImage: "photo.on.rectangle")
                         }
                         Spacer()
-                        Label("이 Mac에만 보관", systemImage: "lock").caption()
                     }
+                    growth
                 }
             }
         }
-        .onAppear {
-            if !looks.contains(draft.look) { select(.first) }
+    }
+
+    /// 사용자 결정(2026-12-18): 성장은 원하는 사람이 켠다. 꺼 두면 지금 모습 그대로다.
+    private var growth: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $growing) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("시간이 지나면 성장")
+                    Text(growing ? "아기에서 어른, 노년까지 자랍니다. 앱을 꺼 둔 동안에도 시간은 흐릅니다." : "꺼 두면 지금 모습 그대로 지냅니다.")
+                        .caption().fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            if growing {
+                Divider()
+                HStack {
+                    Text("속도")
+                    Spacer()
+                    Picker("성장 속도", selection: $draft.pace) {
+                        ForEach(Pace.allCases, id: \.self) { pace in
+                            Text("\(pace.title) · 19세까지 \(Format.milestone(19, at: pace))").tag(pace)
+                        }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+            }
+            if grown {
+                Divider()
+                Toggle("아기부터 다시 시작", isOn: $startOver).toggleStyle(.checkbox)
+                    .help("저장하면 생후 8개월로 돌아갑니다. 지금까지의 생일과 가족 기록도 처음으로 돌아갑니다.")
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 
     private var preview: some View {
@@ -147,7 +159,9 @@ struct StylePage: View {
                     .position(x: w * 0.5, y: ground - size * 0.5)
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
-                            StatusTag(stage == .baby ? "생후 8개월" : "\(stage.firstYear)세")
+                            if growing || stage != .baby {
+                                StatusTag(stage == .baby ? "생후 8개월" : "\(stage.firstYear)세")
+                            }
                             if stage == .baby && personal == nil {
                                 Text(draft.look.prefersPlaySuit ? "놀이할 때 흰 실내복" : "첫 모습은 기저귀 차림")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -174,19 +188,22 @@ struct StylePage: View {
                 .frame(width: w, height: h)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            Picker(
-                "나이",
-                selection: Binding(
-                    get: { stage },
-                    set: {
-                        stage = $0; bright = false
-                    })
-            ) {
-                ForEach(Stage.allCases) { item in
-                    Text(item == .baby ? "8개월" : "\(item.firstYear)세").tag(item)
+            if growing {
+                Picker(
+                    "나이",
+                    selection: Binding(
+                        get: { stage },
+                        set: {
+                            stage = $0; bright = false
+                        })
+                ) {
+                    ForEach(Stage.allCases) { item in
+                        Text(item == .baby ? "8개월" : "\(item.firstYear)세").tag(item)
+                    }
                 }
+                .pickerStyle(.segmented).labelsHidden()
+                .help("자라면 이렇게 보입니다.")
             }
-            .pickerStyle(.segmented).labelsHidden()
         }
     }
 }

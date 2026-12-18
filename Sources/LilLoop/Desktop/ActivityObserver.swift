@@ -154,6 +154,7 @@ private enum AXReader {
         // Never request a title, value, selection, document or help text.
         // Role and bounds distinguish real controls from their inner labels.
         var details = [ScreenElement]()
+        var uprights = [CGRect]()
         var buttons = [CGRect]()
         let roles: [String: VisibleObject.Kind] = [
             kAXTextFieldRole: .field, kAXTextAreaRole: .field, kAXComboBoxRole: .field, "AXSearchField": .field,
@@ -172,6 +173,10 @@ private enum AXReader {
         ]
         func record(_ node: AXUIElement, _ role: String) {
             guard let rect = bounds(node), rect.intersects(frame) else { return }
+            if roles[role] == .separator && rect.height > rect.width {
+                if uprights.count < 96 { uprights.append(rect.intersection(frame)) }
+                return
+            }
             if role != kAXImageRole, blocked.count < 128, !blocked.contains(rect) {
                 blocked.append(rect.intersection(frame))
             }
@@ -254,7 +259,7 @@ private enum AXReader {
             ? nil
             : Landmarks(
                 window: frame, buttons: buttons, boxes: boxes, blocked: blocked, source: pid, number: number,
-                elements: details)
+                elements: details, uprights: uprights)
     }
 }
 
@@ -372,9 +377,11 @@ final class ActivityObserver {
     func poll() {
         let policy = model.privacy
         guard model.setup == nil, !suspended, !policy.paused else { return }
-        if wantsGeometry || policy.wantsSites { checkTrust() }
+        if wantsGeometry || (Feature.journal && policy.wantsSites) { checkTrust() }
         look()
-        guard policy.wantsAppTime || (policy.wantsSites && model.trusted) else {
+        // The record has no page while the journal is put away, so nothing
+        // is added to it either.
+        guard Feature.journal, policy.wantsAppTime || (policy.wantsSites && model.trusted) else {
             if foreground != nil { resetMeter() }
             return
         }

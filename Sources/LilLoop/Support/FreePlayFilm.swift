@@ -174,6 +174,7 @@ import LoopArt
                 case .touch: trial.actor.isBird ? "부리로 톡톡" : "손 뻗기"
                 case .watch: "바라보기"
                 case .sit: "앉아서 쉬기"
+                case .pull: "스크롤 막대 끌기"
                 }
             let fade = min(1, max(0, min(now.ends - trial.sim.time, trial.sim.time - now.began) / 0.16))
             label("·   \(what)", 258, 636, 16, .medium, 0xffffff, opacity: fade)
@@ -199,7 +200,7 @@ import LoopArt
             ctx.saveGState()
             for p in [shade.cast, shade.contact] {
                 ctx.setAlpha(p.opacity)
-                ctx.draw(FootShadow.falloff, in: p.rect)
+                ctx.draw(p.image, in: p.rect)
             }
             ctx.restoreGState()
         }

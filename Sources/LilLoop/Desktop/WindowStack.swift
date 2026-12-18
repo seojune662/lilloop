@@ -152,7 +152,7 @@ import LoopCore
                 Landmarks(
                     window: item.frame, buttons: native?.buttons ?? [], boxes: inside,
                     blocked: native?.blocked ?? [], source: item.owner, number: item.number, covers: covers,
-                    elements: elements))
+                    elements: elements, uprights: (native?.uprights ?? []) + (pixel?.uprights ?? [])))
         }
         return maps
     }

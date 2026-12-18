@@ -4,8 +4,8 @@ package enum Roaming: String, Codable, CaseIterable, Sendable {
     case wander, corner, still
     package var title: String {
         switch self {
-        case .wander: "자유 놀이"
-        case .corner: "한쪽에서 놀기"
+        case .wander: "돌아다니기"
+        case .corner: "한쪽에서만 다니기"
         case .still: "제자리"
         }
     }
@@ -13,13 +13,46 @@ package enum Roaming: String, Codable, CaseIterable, Sendable {
 
 package struct Preferences: Codable, Sendable, Equatable {
     package var space: DesktopOptions?
+    /// Per sport so switching characters or a team never changes the other player.
+    private var uniforms: [String: SportsKit]?
+    package func uniform(for actor: DesktopActor) -> SportsKit {
+        guard actor.playsBall else { return SportsKit() }
+        return uniforms?[actor.rawValue] ?? SportsKit()
+    }
+    package mutating func dress(_ actor: DesktopActor, in kit: SportsKit) {
+        guard actor.playsBall else { return }
+        var value = kit
+        value.number = min(99, max(0, kit.number))
+        value.roots = CharacterIdentity(look: .first, roots: kit.roots).roots
+        if let id = kit.teamID, !SportsTeam.all(for: actor).contains(where: { $0.id == id }) {
+            value.teamID = nil
+        }
+        var changed = uniforms ?? [:]
+        changed[actor.rawValue] = value == SportsKit() ? nil : value
+        uniforms = changed.isEmpty ? nil : changed
+    }
     package var showCompanion = true
     /// The desktop figure's height in points, before its age scales it.
     /// The low end is a cat that can walk along a line of small print.
     package static let sizes: ClosedRange<Double> = 48...240
     package static let sizeStep = 4.0
+    /// What a save may hold. Earlier versions went from 60 to 300, so a
+    /// size from either range has to be read back.
+    package static let readableSizes: ClosedRange<Double> = min(sizes.lowerBound, 60)...max(sizes.upperBound, 300)
     package var size = 132.0
-    package var roaming: Roaming = .wander
+    package var roaming: Roaming = .wander {
+        didSet {
+            // Told to stay, it remembers where it was allowed to go.
+            if roaming != .still {
+                resumes = nil
+            } else if oldValue != .still {
+                resumes = oldValue == .corner ? .corner : nil
+            }
+        }
+    }
+    /// Where it roamed before it was told to stay, when that was not the
+    /// whole screen. Absent in earlier saves and while it is roaming.
+    package var resumes: Roaming?
     // Retain the legacy key for compatibility with existing profiles.
     package var bubbles = false
     package var cheeky = false
@@ -41,6 +74,8 @@ package struct Game: Codable, Sendable, Equatable {
     package var version = 1
     package var companion: Companion
     package var ancestors: [Companion] = []
+    /// The characters the player has. Absent in saves from before the store.
+    package var collection: [DesktopActor]?
     package var preferences = Preferences()
     /// Stage portraits and family photos are shared local display preferences.
     package var portraits: PortraitSelection?
