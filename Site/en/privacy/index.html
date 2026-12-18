@@ -36,17 +36,18 @@
     <h1>Privacy Policy</h1>
     <p class="meta">Last updated: December 19, 2026</p>
 
-    <p>LIL LOOP is an app that runs on your Mac. It has no accounts, and the app connects to our server only when it needs to for buying characters. This page explains what the app reads, where it stores it, and how to delete it. We don’t show ads, we don’t use tracking or analytics tools, and we don’t sell your information.</p>
-    <p>What is said about the app was confirmed on December 19, 2026 in the source code of the released version 0.4.0 and in the executable built from it. Its interface is in Korean, so the names of its settings are given here in translation.</p>
+    <p>LIL LOOP is an app that runs on your Mac. It has no accounts, and the app uses the network only for buying characters and checking for updates. This page explains what the app reads, where it stores it, and how to delete it. We don’t show ads, we don’t use tracking or analytics tools, and we don’t sell your information.</p>
+    <p>What is said about the app was confirmed on December 19, 2026 in the source code of the released version 0.4.1 and in the executable built from it. Its interface is in Korean, so the names of its settings are given here in translation.</p>
 
     <h2>Network</h2>
-    <p>The only thing the app uses the network for is buying characters, and the only place it connects to is our server (<code>www.lilloop.app</code>). Versions with buying turned off make no connections.</p>
+    <p>The app uses the network for two things: buying characters and checking for updates. Buying connects to our server (<code>www.lilloop.app</code>); the update check connects to GitHub. Versions with buying turned off do not connect to our server.</p>
     <ul>
       <li>Opening the store page fetches the prices. Nothing is sent with that request.</li>
       <li>The first time you open a checkout, the app makes a random key for this install and saves it. Opening a checkout sends this key, the kind of purchase and the characters you picked; checking what you bought sends only the key. Our server keeps a hash of the key, not the key itself.</li>
       <li>The app checks what you bought only once you have opened a checkout: when the app starts, when you open the store (at most once a minute), every 3 seconds for 10 minutes after a checkout opens, when you come back to the app or press <span lang="ko">‘새로고침’</span> (Refresh) while a payment is pending, when you press “Back to LIL LOOP” on the checkout page, and once a day if the app stays open.</li>
       <li>It does not send your character’s name, anything read from your screen, lists of apps or windows, or usage records. Payment happens in your browser, handled by Paddle.</li>
     </ul>
+    <p>From 0.4.1 on, the app fetches the details of LIL LOOP’s latest release from GitHub (<code>api.github.com</code>): 30 seconds after it starts, every 8 hours while it stays open, and when you press <span lang="ko">‘지금 확인’</span> (Check Now) under Settings → General → Updates. It sends only the app’s name and version; GitHub receives the internet address the request comes from. When there is a newer version, the app downloads its installer from GitHub, checks it against the hash GitHub lists and checks its Apple developer signature (that it comes from the same developer), and swaps it in when the app quits. With <span lang="ko">‘자동으로 업데이트’</span> (Update automatically) turned off, it checks only when you press Check Now. Versions 0.3.0 and 0.4.0 do not check for updates.</p>
     <p>The <code>codex</code> command, which the app runs only when you choose <strong>Choose with Codex CLI</strong> (<span lang="ko">Codex CLI로 선택</span>), does use the network; see “What is handed to another program” below. There is no way to create an account or sign in.</p>
 
     <h2>As first installed</h2>
@@ -83,7 +84,7 @@
 
     <h2>What is kept in files</h2>
     <p>Most of what the app keeps is in the folder <code>~/Library/Application Support/LilLoop</code>. The game state is <code>state.json</code>, and copies of photos you picked are PNG files in the <code>Portraits</code> folder. The game state holds the character’s name and look, the characters you have, size, screen position and desktop settings, the allowed-apps list and photo file numbers. The folder is created so that only its owner can open it (0700), and the files so that only the owner can read and write them (0600). The files are not encrypted. Once you have opened a checkout, the install key and the numbers of payments still being checked are kept in <code>purchases.json</code> in the same folder. If you delete that file, the app can no longer check your earlier purchases.</p>
-    <p>Whether you have seen the menu bar introduction and the position of the app window are kept in <code>~/Library/Preferences/studio.lilloop.companion.plist</code>. macOS keeps the login item and notification permission.</p>
+    <p>Whether you have seen the menu bar introduction, the position of the app window, the automatic update setting and the time of the last update check are kept in <code>~/Library/Preferences/studio.lilloop.companion.plist</code>. A downloaded new version stays in a macOS temporary folder until it is installed. macOS keeps the login item and notification permission.</p>
     <ul>
       <li>One activity record holds an identifier, a date, a name, the accumulated time, a category, the category first detected and whether it was corrected; automatic records also hold an app identifier. This version creates no new activity records.</li>
       <li>An app rule holds the app’s identifier and name, its time category, whether time without input is included, whether position reading is allowed, whether it is excluded, and the site rules you registered.</li>
@@ -111,7 +112,7 @@
     <ul>
       <li><strong>Vercel</strong> hosts the website.</li>
       <li><strong>Paddle</strong> sells characters and processes payments.</li>
-      <li><strong>GitHub</strong> serves the app’s installer.</li>
+      <li><strong>GitHub</strong> serves the app’s installer and the details of updates.</li>
       <li><strong>Supabase</strong> runs the database that keeps order records (Seoul region).</li>
     </ul>
     <p>Like any website, these services receive your internet address and browser details when your browser connects to them, and may keep short-lived logs to run and protect their service.</p>

@@ -12,7 +12,7 @@ enum Feature {
 
 extension Page {
     /// The pages the window offers, in sidebar order.
-    static var shown: [Page] { Feature.journal ? allCases : [.home, .store] }
+    static var shown: [Page] { Feature.journal ? allCases : [.home, .store, .settings] }
 }
 
 extension SettingsPane {

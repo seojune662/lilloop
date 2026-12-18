@@ -29,12 +29,14 @@ struct StatusPanel: View {
             }
             Divider()
             VStack(spacing: 0) {
-                if model.setup == nil {
-                    Button("스토어…") { open(.store) }
-                }
                 Button("LIL LOOP 열기") { open(nil) }
                 if model.setup == nil {
+                    Button("스토어…") { open(.store) }
                     Button("설정…") { settings() }
+                }
+                Divider().padding(.vertical, 4).padding(.horizontal, 8)
+                if let version = Updater.shared.readyVersion {
+                    Button("\(version) 버전으로 다시 시작") { Updater.shared.restart() }
                 }
                 Button("LIL LOOP 종료") { quit() }
             }

@@ -12,6 +12,7 @@ struct Entry {
         if PrankCheck.handles(CommandLine.arguments) { return }
         if ThrowCheck.handles(CommandLine.arguments) { return }
         if ThrowSheet.handles(CommandLine.arguments) { return }
+        if PageSheet.handles(CommandLine.arguments) { return }
         if let test = CommandLine.arguments.dropFirst().first,
             ["--test-gravity", "--test-screen-contact"].contains(test)
         {
@@ -115,8 +116,6 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private(set) var director: Director!
     private(set) var monitor: ActivityObserver!
     private(set) var home: NSWindow!
-    private(set) var preferences: NSWindow?
-    private var tabs: NSTabViewController?
     private var item: NSStatusItem?
     private var characterMenu: NSMenu?
     let popover = NSPopover()
@@ -222,14 +221,17 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             else { return nil }
             return LedgeMark.map(window: home, gear: self.model.previewAnchor?())
         }
-        // Only the first setup, or a profile left unfinished, opens the window.
-        // A profile from before the menu bar item gets one introduction.
+        // 사용자 결정(2026-12-19): 앱을 열면 윈도우가 바로 열린다. 메뉴 막대의 ∞는
+        // 노치 뒤에 가려질 수 있어서, 그것만으로는 연 사람에게 아무것도 보이지 않는다.
+        // Only a launch by macOS at login stays in the menu bar, unless the
+        // setup is unfinished. A profile from before the menu bar item gets
+        // one introduction.
         let introduced = diagnostic || UserDefaults.standard.bool(forKey: "menuBarIntroduced")
         if !introduced {
             UserDefaults.standard.set(true, forKey: "menuBarIntroduced")
             if model.setup == nil { model.showTip = true }
         }
-        if diagnostic || model.setup != nil || !introduced { showHome() }
+        if diagnostic || model.setup != nil || !introduced || !Background.launchedAtLogin { showHome() }
         if !diagnostic && WindowStack.screenLocked {
             sleepReasons.insert("lock")
             monitor.suspend(true)
@@ -264,6 +266,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         pulse = timer
         model.startStore()
         if returned { backFromCheckout() }
+        Updater.shared.start()
     }
 
     /// The checkout page's way back: `lilloop://purchase`. It brings the
@@ -351,34 +354,13 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         present(home)
     }
 
-    func showSettings(_ pane: SettingsPane = .general) {
-        guard model.setup == nil else { return showHome() }
-        if preferences == nil {
-            let controller = NSTabViewController()
-            controller.tabStyle = .toolbar
-            for pane in SettingsPane.shown {
-                let host = NSHostingController(
-                    rootView: SettingsPaneView(pane: pane).environment(model).environment(\.locale, korean)
-                        .environment(\.loopLook, model.look))
-                host.title = pane.title
-                host.sizingOptions = [.preferredContentSize]
-                let tab = NSTabViewItem(viewController: host)
-                tab.label = pane.title
-                tab.image = NSImage(systemSymbolName: pane.symbol, accessibilityDescription: pane.title)
-                controller.addTabViewItem(tab)
-            }
-            let window = NSWindow(contentViewController: controller)
-            window.styleMask = [.titled, .closable, .miniaturizable]
-            window.toolbarStyle = .preference
-            window.identifier = NSUserInterfaceItemIdentifier("settings")
-            window.isReleasedWhenClosed = false
-            window.delegate = self
-            window.center()
-            preferences = window
-            tabs = controller
+    /// 설정 is a page of the window. ⌘, the ∞ panel and the character's
+    /// menu all lead there; with no part named, it opens where it was left.
+    func showSettings(_ pane: SettingsPane? = nil) {
+        if let pane, SettingsPane.shown.contains(pane), model.setup == nil, model.sheet == nil {
+            model.settingsPane = pane
         }
-        tabs?.selectedTabViewItemIndex = SettingsPane.shown.firstIndex(of: pane) ?? 0
-        if let preferences { present(preferences) }
+        showHome(page: .settings)
     }
 
     /// A window needs the Dock icon and the application menus.
@@ -405,9 +387,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// companion keep running until the player chooses Quit.
     private func settle(without closing: NSWindow?) {
         guard !renderingOnly else { return }
-        let open = [home, preferences].compactMap { $0 }.contains {
-            $0 !== closing && ($0.isVisible || $0.isMiniaturized)
-        }
+        let open = home.map { $0 !== closing && ($0.isVisible || $0.isMiniaturized) } ?? false
         if !open && NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
     }
 
@@ -424,6 +404,8 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         pulse?.invalidate()
         monitor?.reset()
         model?.save()
+        // Last: from here on the files on disk may be the next version.
+        if !diagnostic { Updater.shared.installIfReady() }
     }
 
     private func announce(_ title: String, _ body: String) {
@@ -505,6 +487,13 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         appMenu.addItem(
             withTitle: "LIL LOOP에 관하여", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
+        if Updater.shared.available {
+            appMenu.addItem(
+                command("업데이트 확인…") { [weak self] in
+                    self?.showSettings(.general)
+                    Updater.shared.check()
+                })
+        }
         appMenu.addItem(.separator())
         appMenu.addItem(command("설정…", key: ",") { [weak self] in self?.showSettings() })
         appMenu.addItem(.separator())

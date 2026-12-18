@@ -296,8 +296,11 @@ struct SilkCast: CastMember {
         if let tether = m.tether {
             anchor = AerialRig.local(tether, m); rope = 1
             hanging(&sk, m, anchor)
+            if m.tetherReach < 1 { throwLine(&sk, m, anchor) }
             fingers = max(Float(m.grip), ease(Float(m.air) * 1.5 + 0.2))
         }
+        AerialRig.brace(&sk, m)
+        AerialRig.tuck(&sk, m)
         if rope > 0.001 {
             ropes(&sk, m, anchor, rope)
         } else {
@@ -305,6 +308,7 @@ struct SilkCast: CastMember {
         }
         dress(&sk, m, ribbon, liftedRibbon)
         hands(&sk, fingers)
+        AerialRig.tumble(&sk, m)
         let blink = AerialRig.blink(seconds, salt: 0.8)
         for (i, bone) in Part.lids.enumerated() {
             let closed = max(blink, i == 0 ? wink : 0)
@@ -471,6 +475,21 @@ struct SilkCast: CastMember {
         sk.swivel(.head, rz((0.12 + pull * 0.2) * w))
     }
 
+    /// Standing, the line goes up overarm: the throwing hand starts cocked
+    /// behind the head and follows the hook toward the anchor while the
+    /// other pays rope out from the hip.
+    private func throwLine(_ sk: inout Skeleton, _ m: LiveMotion, _ anchor: V) {
+        let w = 1 - sat(Float(m.air) * 2)
+        guard w > 0.001 else { return }
+        let reach = sat(Float(m.tetherReach)), shoulder = sk.origin(.armL)
+        let delta = anchor - shoulder
+        let way = simd_length_squared(delta) > 1e-8 ? simd_normalize(delta) : up3
+        let arm = mix3(V(-0.1, 0.13, 0.03), way * 0.3, ease(reach * 2.2))
+        AerialRig.hand(&sk, 1, shoulder + arm, w, pole: V(-0.4, -0.5, 0.5), wrist: rz(0.5))
+        AerialRig.hand(&sk, -1, sk.point(.pelvis, V(0.07, 0.03, -0.1)), w, pole: V(0.3, -0.4, -1))
+        sk.swivel(.head, rz(0.3 * w * ease(reach * 3)))
+    }
+
     /// Orient the enclosed finger channel along the rope, then solve for
     /// the wrist behind it. The rope meets the palm rather than a fingertip.
     private func ropeHand(_ sk: inout Skeleton, _ side: Float, _ palm: V, _ axis: V, _ w: Float) {
@@ -523,7 +542,9 @@ struct SilkCast: CastMember {
         // Finish after all body movements, so the rope touches the actual palm.
         let grip = sk.point(.handL, Self.gripPoint), second = sk.point(.handR, Self.gripPoint)
         let time = Float(m.seconds), taut = m.tether != nil ? 1 : visible
-        let top = mix3(grip, anchor, visible)
+        // A thrown line: the hook flies out ahead of the rope.
+        let out = m.tether != nil ? sat(Float(m.tetherReach)) : visible
+        let top = mix3(grip, anchor, out)
         sk.put(Part.shackle, at: top, rot: ry(Float(m.heading)), scale: visible)
         let sag = (1 - taut) * 0.035
         for (i, bone) in Part.upper.enumerated() {

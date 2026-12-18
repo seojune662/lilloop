@@ -154,8 +154,11 @@ struct SurfaceProjection {
             let soccer = actor == .soccer
             use(Self(.jersey, 1.05, width: soccer ? 0.20 : 0.26, height: soccer ? 0.35 : 0.37, top: 0.90),
                 [.trunk] + Array(Bone.cloth.prefix(9)))
-            use(Self(.stretch, 0.78, width: 0.19, height: 0.17), [.pelvis])
-            use(Self(.stretch, 0.82, width: 0.128, height: soccer ? 0.18 : 0.26, top: 0.14,
+            // Football trousers are a fine, tight knit: a small weave, not
+            // the photographed folds of a loose pair of shorts.
+            use(soccer ? Self(.stretch, 0.78, width: 0.19, height: 0.17) : Self(.stretch, 0.42, width: 0.05, height: 0.07),
+                [.pelvis])
+            use(Self(.stretch, soccer ? 0.82 : 0.42, width: soccer ? 0.128 : 0.05, height: soccer ? 0.18 : 0.07, top: 0.14,
                      hem: soccer ? -0.14 : -0.24), [.thighL, .thighR] + Array(Bone.cloth[9...16]))
             use(Self(.jersey, 0.58, width: 0.14, height: 0.16, top: 0.23, hem: soccer ? -0.075 : -0.098),
                 [.armL, .armR])

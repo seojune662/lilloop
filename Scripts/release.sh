@@ -13,7 +13,8 @@
 # to Apple with the notarytool profile NOTARY_PROFILE (default lilloop, an App
 # Store Connect API key stored with `notarytool store-credentials`) and
 # staples the ticket, and package signs the disk image. Only notarize talks
-# to Apple, apart from the signing time that codesign asks for.
+# to Apple, apart from the signing time that codesign asks for. The first
+# package also fetches dmgbuild from PyPI (see Packaging/DMG).
 #
 # Without such an identity, open the archive that build prints in Xcode,
 # choose Distribute App > Direct Distribution, and once Apple has accepted the
@@ -23,7 +24,8 @@
 # the steps. The disk image it makes is named TRIAL and Gatekeeper refuses it.
 set -euo pipefail
 project="${0:A:h:h}"
-root="/tmp/lilloop-release"
+# RELEASE_ROOT keeps two releases being prepared at once apart.
+root="${RELEASE_ROOT:-/tmp/lilloop-release}"
 team="${TEAM_ID:-VUZ7Z98BW3}"
 bundle="studio.lilloop.companion"
 name="LIL LOOP"
@@ -185,6 +187,24 @@ EOF
     echo "App:     $app"
 }
 
+# What lays out the disk image window (Packaging/DMG): dmgbuild, pinned, in a
+# Python of its own (fetched from PyPI the first time), the background drawn
+# by background.swift, and the Applications alias with its own icon.
+dmg_tools() {
+    local tools="$root/tools" source="$project/Packaging/DMG"
+    mkdir -p "$tools"
+    if ! "$tools/venv/bin/python" -c 'import dmgbuild' 2>/dev/null; then
+        python3 -m venv "$tools/venv"
+        "$tools/venv/bin/pip" install --quiet --disable-pip-version-check "dmgbuild==1.6.5"
+    fi
+    swiftc -O "$source/background.swift" -o "$tools/background"
+    swiftc -O "$source/makealias.swift" -o "$tools/makealias"
+    "$tools/background" "$tools/background.png" 1
+    "$tools/background" "$tools/background@2x.png" 2
+    rm -f "$tools/background.tiff"
+    tiffutil -cathidpicheck "$tools/background.png" "$tools/background@2x.png" -out "$tools/background.tiff" >/dev/null 2>&1
+}
+
 package() {
     local trial=""
     if [[ "${1:-}" == "--trial" ]]; then
@@ -200,11 +220,14 @@ package() {
     room
     mkdir -p "$root/out"
     dmg="$root/out/LIL-LOOP-$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")-$(lipo -archs "$app/Contents/MacOS/LilLoop" | tr ' ' '-')$trial.dmg"
+    dmg_tools
     stage="$(mktemp -d "$root/stage.XXXXXXXX")"
     {
         ditto "$app" "$stage/$name.app"
-        ln -s /Applications "$stage/Applications"
-        hdiutil create -quiet -volname "$name" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+        "$root/tools/makealias" /Applications "$stage/Applications"
+        rm -f "$dmg"
+        "$root/tools/venv/bin/python" "$project/Packaging/DMG/build.py" "$project/Packaging/DMG/settings.py" \
+            "$name" "$dmg" "app=$stage/$name.app" "background=$root/tools/background.tiff"
     } always {
         rm -rf "$stage"
     }
@@ -229,8 +252,10 @@ check() {
             # Read only, and not shown in the Finder.
             hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$item"
             app="$mount/$name.app"
-            if [[ "$(readlink "$mount/Applications")" != "/Applications" ]]; then
-                echo 'The disk image has no link to Applications' >&2
+            # A Finder alias that finds /Applications and carries its own icon.
+            if [[ "$(swift -e 'import Foundation; print((try? URL(resolvingAliasFileAt: URL(fileURLWithPath: CommandLine.arguments[1]), options: [.withoutUI, .withoutMounting]))?.path ?? "")' "$mount/Applications" 2>/dev/null)" != "/Applications" ]] ||
+                ! xattr -p com.apple.ResourceFork "$mount/Applications" >/dev/null 2>&1; then
+                echo 'The disk image has no Applications alias with its icon' >&2
                 return 1
             fi
         fi
@@ -275,7 +300,7 @@ notarize) notarize "${2:-}" ;;
 package) shift; package "$@" ;;
 check) check "${2:-}" ;;
 *)
-    sed -n '2,22s/^# \{0,1\}//p' "$0"
+    sed -n '2,24s/^# \{0,1\}//p' "$0"
     exit 64
     ;;
 esac

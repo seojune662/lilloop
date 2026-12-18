@@ -13,6 +13,14 @@ enum Background {
 
     static var opensAtLogin: Bool { packaged && SMAppService.mainApp.status == .enabled }
 
+    /// macOS started the app as a login item; nobody opened it by hand. The
+    /// launch event says so, and is only current while the app finishes launching.
+    static var launchedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent else { return false }
+        return event.eventID == kAEOpenApplication
+            && event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
     static func setOpensAtLogin(_ on: Bool) throws {
         guard packaged else { return }
         if on {

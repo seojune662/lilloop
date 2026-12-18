@@ -97,7 +97,7 @@ extension Coordinator {
         await shot(window, "home-first")
         model.showTip = false
         guard Feature.journal else {
-            // The app as it ships now: two pages, three settings panes.
+            // The app as it ships now: home, the store, and settings in three parts.
             precondition(model.actor == .tabby && model.owned == [.tabby] && !model.grows)
             await shot(window, "home")
             model.page = .store
@@ -119,13 +119,12 @@ extension Coordinator {
             await shot(window, "home-min")
             model.page = .store
             await shot(window, "store-min", wait: 1.5)
+            // 설정 is a page of this window; the smallest window is the tight case.
             for pane in SettingsPane.shown {
                 showSettings(pane)
-                guard let preferences else { preconditionFailure("Missing settings window") }
-                preferences.appearance = light
-                await shot(preferences, "settings-\(pane.rawValue)")
+                precondition(model.page == .settings && model.settingsPane == pane)
+                await shot(window, "settings-\(pane.rawValue)")
             }
-            preferences?.orderOut(nil)
             await showPanel(false, "panel")
             await showPanel(true, "panel-dark")
             precondition(!model.privacy.recordTime && model.privacy.rules.isEmpty)
@@ -166,15 +165,14 @@ extension Coordinator {
         await shot(window, "timeline-dark")
         window.appearance = light
 
-        for pane in SettingsPane.allCases {
+        for pane in SettingsPane.shown {
             showSettings(pane)
-            guard let preferences else { preconditionFailure("Missing settings window") }
-            preferences.appearance = light
-            await shot(preferences, "settings-\(pane.rawValue)")
+            precondition(model.page == .settings && model.settingsPane == pane)
+            await shot(window, "settings-\(pane.rawValue)")
         }
-        preferences?.appearance = dark
-        await shot(preferences!, "settings-dark")
-        preferences?.orderOut(nil)
+        window.appearance = dark
+        await shot(window, "settings-dark")
+        window.appearance = light
 
         // The menu bar panel's content, outside its popover.
         func showPanel(_ night: Bool, _ name: String) async {
@@ -255,16 +253,17 @@ extension Coordinator {
         showHome(page: page)
         await pause()
         precondition(window.isVisible && policy() == .regular && model.page == page)
-        showSettings(.desktop)
-        await pause()
-        guard let preferences else { preconditionFailure("Missing settings window") }
-        precondition(preferences.isVisible)
+        // 설정 is a page of the same window, and opens it when it was closed.
         window.performClose(nil)
         await pause()
-        precondition(!window.isVisible && policy() == .regular, "Settings is still open")
-        preferences.performClose(nil)
+        precondition(!window.isVisible && policy() == .accessory)
+        showSettings(.desktop)
         await pause()
-        precondition(!preferences.isVisible && policy() == .accessory)
+        precondition(window.isVisible && policy() == .regular, "Settings must bring the window back")
+        precondition(model.page == .settings && model.settingsPane == .desktop)
+        window.performClose(nil)
+        await pause()
+        precondition(!window.isVisible && policy() == .accessory)
         // Opening the app again from Finder or the Dock shows the window.
         _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         await pause()

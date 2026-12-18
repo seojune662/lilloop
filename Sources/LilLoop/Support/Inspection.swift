@@ -292,8 +292,7 @@ extension Coordinator {
         await save(window, "history")
         await sheet(.entry(entertainment), "edit")
         showSettings(.privacy)
-        await save(preferences!, "permissions")
-        preferences?.orderOut(nil)
+        await save(window, "permissions")
         var browser = AppRule(id: "com.apple.Safari", name: "Safari")
         browser.sites = [
             SiteRule("youtube.com", category: .leisure)!,
@@ -308,10 +307,9 @@ extension Coordinator {
         testRule.orderOut(nil)
         precondition(!model.privacy.recordTime && model.privacy.rules.isEmpty)
         showSettings(.general)
-        await save(preferences!, "settings")
+        await save(window, "settings")
         showSettings(.desktop)
-        await save(preferences!, "desktop-settings")
-        preferences?.orderOut(nil)
+        await save(window, "desktop-settings")
         model.page = .home
         await sheet(.goal(goal), "edit-goal")
         await sheet(.growth, "traits")
@@ -669,7 +667,7 @@ extension Coordinator {
         check(model.stage == .baby && !model.grows && model.person.memories.count == 1, "a baby again")
         model.message = nil
 
-        // The menu bar panel and the settings, which now have three panes.
+        // The menu bar panel, and settings: a page of the window, in three parts.
         let status = NSWindow(
             contentViewController: NSHostingController(
                 rootView: StatusPanel(open: { _ in }, settings: {}, quit: {})
@@ -680,10 +678,12 @@ extension Coordinator {
         status.orderOut(nil)
         for pane in SettingsPane.shown {
             showSettings(pane)
-            await save(preferences!, "settings-\(pane)", 0.5)
+            check(model.page == .settings && model.settingsPane == pane, "settings open as a page, at the part asked for")
+            await save(window, "settings-\(pane)", 0.5)
         }
-        check(SettingsPane.shown.count == 3 && Page.shown == [.home, .store], "what the app offers for now")
-        preferences?.orderOut(nil)
+        check(
+            SettingsPane.shown.count == 3 && Page.shown == [.home, .store, .settings], "what the app offers for now")
+        model.page = .home
         window.appearance = NSAppearance(named: .darkAqua)
         model.use(.football)
         model.setRoaming(true)

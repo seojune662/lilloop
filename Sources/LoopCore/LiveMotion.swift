@@ -34,7 +34,18 @@ package struct LiveMotion: Sendable, Equatable {
     package var gather: BallGather?
     /// Anchor relative to the soles in body heights, in world coordinates.
     package var tether: CGPoint?
+    /// How far a thrown line has flown toward its anchor, 0...1. The rope
+    /// is drawn from the hand to this fraction of the way to `tether`.
+    package var tetherReach: CGFloat = 1
     package var thrust: CGFloat = 0
+    /// Stabilising jets in the palms, 0...1, apart from the main thrust.
+    package var palmThrust: CGFloat = 0
+    /// A forward somersault in progress, in radians. Zero when upright.
+    package var tumble: CGFloat = 0
+    /// A braced landing, 0...1: one knee and one hand down to take it.
+    package var brace: CGFloat = 0
+    /// Seconds since that landing, for the dust it raises.
+    package var braceAge: CGFloat = 0
     package var seconds: CGFloat = 0
     package var stride: CGFloat = 0
     package var pace: CGFloat = 0
@@ -106,7 +117,12 @@ package struct LiveMotion: Sendable, Equatable {
         pose.catching = 0
         pose.gather = nil
         pose.thrust = 0
+        pose.palmThrust = 0
         pose.tether = nil
+        pose.tetherReach = 1
+        pose.tumble = 0
+        pose.brace = 0
+        pose.braceAge = 0
         // Nothing in the new world lowers an arm drawn back for a pass.
         pose.pass = nil
         return pose
@@ -128,10 +144,17 @@ package struct LiveMotion: Sendable, Equatable {
             out.gather = f < 0.5 ? gather : b.gather
         }
         out.thrust = mix(thrust, b.thrust)
+        out.palmThrust = mix(palmThrust, b.palmThrust)
+        // A finished turn comes back to zero. Never draw it unwinding.
+        out.tumble = abs(b.tumble - tumble) < .pi ? mix(tumble, b.tumble) : b.tumble
+        out.brace = mix(brace, b.brace)
+        out.braceAge = mix(braceAge, b.braceAge)
         if let a = tether, let end = b.tether {
             out.tether = a.interpolate(to: end, amount: f)
+            out.tetherReach = mix(tetherReach, b.tetherReach)
         } else {
             out.tether = f < 0.5 ? tether : b.tether
+            out.tetherReach = f < 0.5 ? tetherReach : b.tetherReach
         }
         out.seconds = mix(seconds, b.seconds)
         out.stride = mix(stride, b.stride)

@@ -5,7 +5,7 @@ import LoopArt
 import LoopStore
 
 enum Page: String, Identifiable, CaseIterable, Hashable {
-    case home = "홈", goals = "목표", album = "타임라인", activity = "활동", store = "스토어"
+    case home = "홈", goals = "목표", album = "타임라인", activity = "활동", store = "스토어", settings = "설정"
     var id: Self { self }
     var icon: String {
         switch self {
@@ -14,6 +14,7 @@ enum Page: String, Identifiable, CaseIterable, Hashable {
         case .album: "calendar.day.timeline.left"
         case .activity: "chart.bar"
         case .store: "bag"
+        case .settings: "gearshape"
         }
     }
 }
@@ -62,6 +63,8 @@ final class Model {
     private(set) var setup: SetupMode?
     private(set) var photos: PersonalAlbum
     var page: Page = .home
+    /// Which part of 설정 is open. It is kept while other pages are visited.
+    var settingsPane: SettingsPane = .general
     // Keep the view when switching tabs, independent of the saved companion.
     var practiceCourse = Course.track
     var followRunner = false
