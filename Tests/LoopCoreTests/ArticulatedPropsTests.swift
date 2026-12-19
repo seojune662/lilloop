@@ -124,7 +124,9 @@ struct ArticulatedPropsTests {
                 if game.rides == 0 { continue }
                 let sample = game.sample, m = sample.motion
                 let sk = rig.pose(m, view: .wall)
-                if let previous {
+                // Off the top another way, the body is in a flip or a leap:
+                // that is checked in PoleDismountTests.
+                if let previous, game.dismounts == 0 {
                     for bone in [Bone.handL, .handR, .elbowL, .elbowR, .ball] {
                         maxJump = max(maxJump, simd_distance(previous.origin(bone), sk.origin(bone)))
                     }
@@ -149,7 +151,7 @@ struct ArticulatedPropsTests {
                 maxCarry = max(maxCarry, min(distance(.armR, .elbowR), distance(.elbowR, .handR)))
                 #expect(simd_length(sk.basis(.ball).columns.0) > 0.99)
             }
-            #expect(up > 50 && down > 40 && game.rides == 1 && !game.isOnPole)
+            #expect(up > 50 && (down > 40 || game.dismounts == 1) && game.rides == 1 && !game.isOnPole)
             #expect(maxReach < 0.06)
             #expect(maxJump < 0.065)
             #expect(maxCarry < 0.105)
@@ -176,7 +178,8 @@ struct ArticulatedPropsTests {
                     mesh.indices.compactMap { index -> V? in
                         let p = mesh.vertices[Int(index)].point
                         return p.w == Float(bone.rawValue) ? V(p.x, p.y, p.z) : nil
-                    })
+                    // A whole model's boot is skinned (weighted points), not on one bone.
+                    } + mesh.boundPoints(on: bone))
             )
         }
         for start: CGFloat in [96, 680] {

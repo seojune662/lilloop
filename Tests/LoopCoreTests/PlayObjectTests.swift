@@ -87,8 +87,9 @@ import Testing
                     }
                 }
             }
-            #expect(s.rides == 1 && high - low > 84 && staggered && down, "\(actor)")
-            #expect(!s.isClimbing && s.support?.isFloor == true, "\(actor)")
+            // At the top it may also go on somewhere else: PoleDismountTests.
+            #expect(s.rides == 1 && high - low > 84 && staggered && (down || s.dismounts == 1), "\(actor)")
+            if s.dismounts == 0 { #expect(!s.isClimbing && s.support?.isFloor == true, "\(actor)") }
         }
     }
 

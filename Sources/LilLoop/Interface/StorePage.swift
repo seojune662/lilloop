@@ -11,16 +11,11 @@ struct StorePage: View {
     private var shelves: [DesktopActor.Shelf] {
         category.map { [$0] } ?? DesktopActor.Shelf.allCases
     }
-    @State private var replay = 0
-    @State private var live = true
-    @State private var closeLive = false
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: 7)
     private var owned: Bool { model.game.owns(actor) }
     private var inUse: Bool { owned && model.actor == actor && model.prefs.showCompanion }
 
     var body: some View {
-        @Bindable var settings = model
-        let course = model.practiceCourse
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 9) {
@@ -31,10 +26,6 @@ struct StorePage: View {
                         }
                         Spacer(minLength: 4)
                         if actor.playsBall { UniformButton(actor: actor) }
-                        Picker("미리보기 배경", selection: $settings.practiceCourse) {
-                            ForEach(Course.allCases, id: \.self) { Text($0.rawValue) }
-                        }
-                        .labelsHidden().pickerStyle(.menu).fixedSize().help("미리보기 배경")
                         if !owned {
                             AcquireButton(actor: actor)
                         } else if inUse {
@@ -46,13 +37,6 @@ struct StorePage: View {
                     }
                     .id("showcase")
                     StoreSalesBar()
-                    if let run = course.run() {
-                        CoursePlayer(
-                            course: course, run: run, actor: actor, owned: owned, live: $live,
-                            close: live ? $closeLive : $settings.followRunner
-                        )
-                        .id("\(course.rawValue)-\(actor.rawValue)-\(replay)")
-                    }
                     Picker("캐릭터 종류", selection: $category) {
                         Text("전체").tag(DesktopActor.Shelf?.none)
                         ForEach(DesktopActor.Shelf.allCases, id: \.self) { shelf in
@@ -69,7 +53,6 @@ struct StorePage: View {
                                 ForEach(DesktopActor.allCases.filter { $0.shelf == shelf }) { choice in
                                     Button {
                                         actor = choice
-                                        replay += 1
                                         proxy.scrollTo("showcase", anchor: .top)
                                     } label: {
                                         ActorTile(
@@ -81,7 +64,7 @@ struct StorePage: View {
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(choice.title)
                                     .accessibilityAddTraits(actor == choice ? .isSelected : [])
-                                    .help("미리보기 · \(choice.title)")
+                                    .help(choice.title)
                                 }
                             }
                         }
@@ -95,13 +78,11 @@ struct StorePage: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        .modifier(CheckoutPresenter())
         .onAppear {
             actor = model.actor
             category = actor.playsBall ? .sports : nil
             model.openStore()
-            #if DEBUG
-            if CommandLine.arguments.contains("--live-check") && model.followRunner { live = false }
-            #endif
         }
     }
 
@@ -166,137 +147,6 @@ struct ActorTile: View {
             }
         }
         .contentShape(shape)
-    }
-}
-
-private struct CoursePlayer: View {
-    @Environment(Model.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    let course: Course
-    let run: Course.Run
-    let actor: DesktopActor
-    /// A course on the real desktop is for a character the player has.
-    let owned: Bool
-    @Binding var live: Bool
-    @Binding var close: Bool
-    @State private var time = 0.0
-    @State private var reset = 0
-    @State private var playing = false
-    @State private var request: PlayRequest?
-    @State private var cue = 0
-    private func ask(_ trick: PlayRequest) {
-        request = trick
-        cue += 1
-        playing = true
-    }
-    private var length: Double { run.end + 1 }
-    private var magnifier: some View {
-        Button {
-            close.toggle()
-        } label: {
-            Image(systemName: close ? "minus.magnifyingglass" : "plus.magnifyingglass").frame(width: 15)
-        }
-        .accessibilityLabel(close ? "코스 전체 보기" : "캐릭터 확대 보기")
-        .help(close ? "코스 전체 보기" : "캐릭터를 따라 1.7배로 확대합니다.")
-    }
-    var body: some View {
-        VStack(spacing: 6) {
-            Color.clear
-                .aspectRatio(Course.viewport.width / Course.viewport.height, contentMode: .fit)
-                .overlay {
-                    PracticeView(
-                        course: course, run: run, actor: actor, stage: model.stage, look: model.look, live: live,
-                        close: close, playing: playing, time: time, reset: reset,
-                        kit: model.prefs.uniform(for: actor), trick: request, cue: cue, cheeky: model.prefs.cheeky
-                    ) { t, finished in
-                        time = t
-                        if finished { playing = false }
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(actor.title) · \(course.rawValue) \(live ? "자유롭게" : "코스 달리기")")
-            HStack(spacing: 8) {
-                Picker("미리보기 모드", selection: $live) {
-                    Text("자유롭게").tag(true)
-                    Text("코스 달리기").tag(false)
-                }
-                .labelsHidden().pickerStyle(.segmented).fixedSize()
-                .onChange(of: live) { _, _ in
-                    time = 0; playing = !reduced && !model.prefs.reduceMotion
-                }
-                Button {
-                    if time >= length { time = 0 }
-                    playing.toggle()
-                } label: {
-                    Image(
-                        systemName: playing
-                            ? "pause.fill" : (!live && time >= length ? "arrow.counterclockwise" : "play.fill")
-                    ).frame(width: 15)
-                }
-                .help(playing ? "일시 정지" : "재생")
-                .accessibilityLabel(playing ? "일시 정지" : "재생")
-                if live {
-                    magnifier
-                    TrickMenu(actor: actor, preview: ask)
-                    Spacer(minLength: 2)
-                    Button {
-                        reset += 1
-                    } label: {
-                        Label("원래 배치", systemImage: "arrow.counterclockwise")
-                    }
-                } else {
-                    Slider(
-                        value: Binding(
-                            get: { time },
-                            set: {
-                                playing = false; time = $0
-                            }), in: 0...length
-                    )
-                    .accessibilityLabel("동작 미리보기")
-                    magnifier
-                    Button("뛰어넘기") {
-                        time = run.jump.start; playing = true
-                    }
-                    Button("벽 오르기") {
-                        time = run.climb.start; playing = true
-                    }
-                    Button {
-                        playing = false; model.onCourse?(course, actor)
-                    } label: {
-                        Label("코스 실행", systemImage: "desktopcomputer")
-                    }
-                    .disabled(!owned)
-                    .help("선택한 코스를 데스크톱에서 한 번 달린 뒤 원래 자리로 돌아갑니다.")
-                }
-            }
-            .controlSize(.small)
-            if live {
-                HStack(spacing: 7) {
-                    if actor == .silk {
-                        Button("줄 타기") { ask(.swing) }
-                    } else if actor == .jet {
-                        Button("추진 비행") { ask(.boost) }
-                    }
-                    Button(actor.throwTitle) { ask(.toss) }
-                    if actor.playsBall, let bank = actor.bankTitle {
-                        Button(bank) { ask(.bank) }
-                    }
-                    if actor.canRide(stage: model.stage) {
-                        Button("폴 타기") { ask(.pole) }
-                    }
-                    Spacer(minLength: 0)
-                    Text(actor == .soccer ? "폴 끌어 이동 · 우클릭으로 슛" : "폴 끌어 이동 · 우클릭으로 던지기")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.76)
-                        .help("우클릭한 채로 끌면 궤적을 볼 수 있습니다. 장애물과 폴은 끌어서 옮기세요. 빈 곳을 누르면 부르고, 두 번 클릭하면 뜁니다.")
-                }
-                .controlSize(.small)
-            }
-        }
-        .onAppear {
-            playing = !(model.prefs.reduceMotion || reduced)
-        }
-        .onChange(of: model.prefs.reduceMotion || reduced) { _, quiet in if quiet { playing = false } }
     }
 }
 

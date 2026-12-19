@@ -5,8 +5,8 @@
 ## 흐름
 
 1. 앱 스토어의 구매 버튼 → `POST https://www.lilloop.app/api/live/checkout` (설치 키를 Bearer로 보냄)
-2. 서버가 Paddle에 거래를 만들고 `https://www.lilloop.app/pay/?_ptxn=txn_…` 를 돌려줌 → 앱이 브라우저로 엶
-3. `/pay/` 페이지가 Paddle.js 오버레이 결제를 엶. 끝나면 `lilloop://purchase?t=txn_…` 로 돌아가기 링크
+2. 서버가 Paddle에 거래를 만들고 `https://www.lilloop.app/pay/?_ptxn=txn_…` 를 돌려줌 → 앱이 스토어 위 시트(WKWebView, `CheckoutSheet.swift`)로 엶. 시트의 '브라우저에서 열기'로 같은 페이지를 기본 브라우저에서 열 수 있음 (2026-12-19부터, 그 전에는 바로 브라우저)
+3. `/pay/` 페이지가 Paddle.js 오버레이 결제를 엶. 끝나면 `lilloop://purchase?t=txn_…` 로 돌아가기 링크. 시트 안에서는 이 링크와 서버의 구매 확인이 시트를 닫고, 사이트의 다른 링크는 브라우저로, 결제 쪽이 여는 창(PayPal 등)은 앱 안 작은 창으로 엶(`CheckoutRoute.swift`)
 4. Paddle → `POST /api/live/webhook` (`transaction.completed`, `adjustment.created`, `adjustment.updated`). 서명(`Paddle-Signature`, 30초 허용)을 확인한 뒤 원장에 기록
 5. 앱 → `GET /api/live/entitlements` 로 보유 캐릭터를 다시 받음. 돌아가기 링크는 새로고침만 하고 권한을 주지 않음
 

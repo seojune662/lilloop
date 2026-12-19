@@ -13,7 +13,7 @@ struct AcquireButton: View {
             if shop.sells(actor), let price = shop.label(.single) {
                 Button("\(price) 구매") { model.buy(.single, [actor]) }
                     .buttonStyle(.borderedProminent)
-                    .help("브라우저에서 결제 페이지를 엽니다.")
+                    .help("결제 창을 엽니다.")
             } else {
                 Button("구매") {}
                     .buttonStyle(.borderedProminent)
@@ -45,7 +45,7 @@ extension StoreLabel {
 }
 
 /// Five of the buyer's choice, the whole store, and a checkout that is
-/// still open in the browser.
+/// still open.
 struct StoreSalesBar: View {
     @Environment(Model.self) private var model
     @State private var picking = false
@@ -71,10 +71,9 @@ struct StoreSalesBar: View {
                             Button("구매") { model.buy(.all) }
                             Button("취소", role: .cancel) {}
                         } message: {
-                            Text(
-                                missing.count < shop.selling.count
-                                    ? "결제는 브라우저에서 진행합니다. 이미 가진 캐릭터가 있어도 가격은 같습니다."
-                                    : "결제는 브라우저에서 진행합니다.")
+                            if missing.count < shop.selling.count {
+                                Text("이미 가진 캐릭터가 있어도 가격은 같습니다.")
+                            }
                         }
                         .help("스토어의 모든 캐릭터를 한 번에 구매합니다.")
                 }
@@ -82,6 +81,10 @@ struct StoreSalesBar: View {
                 if model.awaitingPayment {
                     ProgressView().controlSize(.small)
                     Text("결제 확인 중…").font(.callout).foregroundStyle(.secondary)
+                    if model.checkoutPage != nil && !model.showingCheckout {
+                        Button("결제 창 열기") { model.reopenCheckout() }
+                            .help("진행 중인 결제 창을 다시 엽니다.")
+                    }
                     Button("새로고침") { model.refreshPurchases(.manual) }
                         .help("결제가 끝났는지 다시 확인합니다.")
                 }

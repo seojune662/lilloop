@@ -170,7 +170,11 @@ import Testing
         let withoutHair = try sample(renderer, actor: actor, kit: shaved, view: .profile)
         let withHair = try sample(renderer, actor: actor, kit: tied, view: .profile)
         let hairPixels = withoutHair.changedPixels(from: withHair)
-        #expect(hairPixels >= 6, "\(label) ignored visible hair: only \(hairPixels) visibly changed pixels")
+        // The photographed NFL home uniform (FootballModel) keeps its own
+        // helmet over the head, by the owner's choice on 2026-12-20.
+        if !(actor == .football && FootballModel.uses(original)) {
+            #expect(hairPixels >= 6, "\(label) ignored visible hair: only \(hairPixels) visibly changed pixels")
+        }
 
         var roots = original
         roots.roots = ["대한민국", "브라질"]

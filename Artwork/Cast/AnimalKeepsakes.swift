@@ -19,6 +19,8 @@ enum AnimalKeepsakes {
             guard let bone = Bone(rawValue: Int(p.w)), bone == .handL || bone == .handR else { continue }
             points[bone, default: []].append(V(p.x, p.y, p.z))
         }
+        // A model bound whole (Cast/TabbyModel.swift).
+        for bone in [Bone.handL, .handR] { points[bone, default: []] += mesh.boundPoints(on: bone) }
         paws.lock.withLock { paws.points[actor] = points }
     }
 

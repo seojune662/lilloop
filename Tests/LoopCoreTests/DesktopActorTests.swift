@@ -171,7 +171,9 @@ import Testing
             #expect(pull.rect.minY > grip.rect.minY + 0.10)
             #expect(abs(grip.rect.minY - dy) < 0.05)
         }
-        #expect(abs(top.rect.minY) < 0.04)
+        // The lowest point drawn, not the picture's edge: a whole bound
+        // model's picture keeps a clear margin round it (SkinBinding).
+        #expect(abs(top.lowestDrawn) < 0.04)
         let end = (route.end.x - route.corner.x) / yard.height
         #expect(stride(from: end - 0.2, through: end + 0.2, by: 0.02).contains { top.covers($0, 0.03) })
     }
@@ -180,5 +182,16 @@ import Testing
 private extension RenderedFigure {
     func covers(_ x: CGFloat, _ y: CGFloat) -> Bool {
         opaque(u: (x - rect.minX) / rect.width, v: (y - rect.minY) / rect.height)
+    }
+
+    /// The height of the lowest opaque pixel, in the same units as `rect`.
+    var lowestDrawn: CGFloat {
+        for row in 0..<image.height {
+            let v = (Double(row) + 0.5) / Double(image.height)
+            for col in 0..<image.width where opaque(u: (Double(col) + 0.5) / Double(image.width), v: v) {
+                return rect.minY + CGFloat(v) * rect.height
+            }
+        }
+        return rect.minY
     }
 }

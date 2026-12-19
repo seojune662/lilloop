@@ -130,6 +130,8 @@ import simd
             let p = mesh.vertices[Int(index)].point
             if p.w == bone, seen.insert(V(p.x, p.y, p.z)).inserted { points.append(V(p.x, p.y, p.z)) }
         }
+        // A whole model's boot is skinned (weighted points), not on one bone.
+        points += mesh.boundPoints(on: .footL)
         let lowest = points.map(\.y).min() ?? 0
         return (rig.fitted(to: mesh), points.filter { $0.y < lowest + 0.03 })
     }

@@ -17,35 +17,68 @@ struct TabbyCast: CastMember {
         /// Body heights to one width of the side photograph.
         static let across: Float = 1.765 * 0.69
         /// Half the way from hip to shoulder.
-        static let half: Float = 0.5 * (0.729 - 0.344) * across
+        static let half: Float = 0.5 * (Kitten.shoulder.x - Kitten.hip.x) * across
         /// Where the tail leaves the back, from the middle of it.
-        static let tail = UV(-0.2965, 0.09)
+        static let tail = (Kitten.tailRoot - (Kitten.hip + Kitten.shoulder) * 0.5) * UV(across, -0.69)
         /// Where each vertebra is along the back, from the middle of it.
         static let vertebrae: [Float] = {
             let n = Bone.cloth.count, rings = 73
+            let pivot = (Kitten.hip.x + Kitten.shoulder.x) * 0.5
             var sum = [Float](repeating: 0, count: n), count = sum
             for ring in 0...rings {
-                let x = mixf(0.205, 0.84, Float(ring) / Float(rings))
+                let x = mixf(Kitten.back.first!.0, Kitten.back.last!.0, Float(ring) / Float(rings))
                 let i = min(n - 1, ring * n / (rings + 1))
-                sum[i] += (x - 0.5365) * across
+                sum[i] += (x - pivot) * across
                 count[i] += 1
             }
             return zip(sum, count).map { $0 / max(1, $1) }
         }()
     }
 
+    /// The proportions of a young cat, in the side photograph's fractions
+    /// (Quadruped.Study), from photographs of one at four months: legs as
+    /// long as the grown cat's and slender, a back hardly longer than the
+    /// cat is tall at the shoulder, the head close over the chest, and the
+    /// whole tail. `tune` gives them to the rig; `Made` keeps them for the
+    /// turns.
+    /// With Tripo's kitten (TabbyModel) they are the model's own.
+    fileprivate enum Kitten {
+        private static let fit = TabbyModel.fit
+        static let hip = fit.map { $0.study($0.hip) } ?? UV(0.40, 0.44)
+        static let shoulder = fit.map { $0.study($0.shoulder) } ?? UV(0.675, 0.445)
+        static let ear = fit.map { $0.study($0.head) } ?? UV(0.77, 0.32)
+        private static let made: [Skin.Slice] = [
+            (0.30, 0.27, 0.44), (0.341, 0.16, 0.58), (0.425, 0.13, 0.59), (0.563, 0.13, 0.67), (0.683, 0.13, 0.60),
+            (0.735, 0.15, 0.55), (0.78, 0.22, 0.42),
+        ]
+        /// Only where the back begins and ends matters to the model: the
+        /// vertebrae are spaced along it.
+        static let back: [Skin.Slice] = fit.map { f in
+            let a = f.study(x: f.back.rear), b = f.study(x: f.back.front)
+            return made.map { (a + ($0.0 - 0.30) / 0.48 * (b - a), $0.1, $0.2) }
+        } ?? made
+        static let paws = fit.map { ($0.study($0.hindToe), $0.study($0.foreToe)) } ?? (UV(0.385, 0.947), UV(0.69, 0.947))
+        /// The photographed tail, set on the shorter rump.
+        static let tailRoot = fit.map { $0.study($0.tailRoot) } ?? UV(0.349, 0.313)
+        static let tailGrowth: Float = 0.92
+        static let tailRadius: Float = 0.034
+        /// How high the middle of the back is, the cat lying on its side:
+        /// its trunk is a little broader than the grown cat's (0.14), and
+        /// its coat longer. The model's is broader still.
+        static let lyingHeight: Float = fit.map { $0.width - 0.01 } ?? 0.15
+        /// How high the middle of the back is, loafing: the belly's fur on
+        /// the floor, pressed a little.
+        static let loafHeight: Float = fit.map { $0.root.y - $0.bottom - 0.012 } ?? 0.156
+    }
+
     /// Places on the head, in its own axes: x to the nose from where the
     /// neck meets the skull, y up, z to the near side.
+    /// Measured on the photographs with the skull; see TabbyHead.
     private enum Head {
-        static let eye = V(0.1665, 0.055, 0.0535)
-        static let eyeRadii = V(0.0215, 0.0197, 0.011)
-        /// How far round from straight out to the side the eye looks.
-        static let eyeTurn: Float = 1.0
-        static let nose = V(0.1905, 0.0115, 0)
-        static let hinge = V(0.112, -0.016, 0)
-        static let lips = V(0.176, -0.012, 0)
-        static func eyeAxes(_ side: Float) -> Rotation { ry(side > 0 ? eyeTurn : .pi - eyeTurn) }
-        static func mirrored(_ p: V, _ side: Float) -> V { V(p.x, p.y, p.z * side) }
+        static let nose = TabbyHead.nose
+        static let hinge = TabbyHead.hinge
+        static let lips = TabbyModel.fit?.lips ?? TabbyHead.lips
+        static func eyeAxes(_ side: Float) -> Rotation { TabbyHead.eyeAxes(side) }
     }
 
     private enum Part {
@@ -180,6 +213,21 @@ struct TabbyCast: CastMember {
         // The face from the front, put where the profile has its eyes: the
         // two photographs disagree, and eyes made in the round sit on both.
         study.near = Skin.Face(1, 0.823, 0.1818, 0.335, 0.335)
+        study.hip = Kitten.hip; study.shoulder = Kitten.shoulder; study.ear = Kitten.ear
+        study.back = Kitten.back; study.paws = Kitten.paws
+        study.tailRoot = Kitten.tailRoot; study.tailGrowth = Kitten.tailGrowth; study.tailRadius = Kitten.tailRadius
+        if let fit = TabbyModel.fit {
+            // Tripo's kitten brings its own legs and tail.
+            study.fore = fit.fore; study.hind = fit.hind
+            study.spread = fit.spread; study.ankles = fit.ankles
+            study.tail = fit.tailLine; study.tailGrowth = 1
+            // Its rump is deep under the hip joint: sitting, the joint stays
+            // higher than the rig's own cat keeps it.
+            study.seat = 0.25
+            // Its long hind legs fold high at the hock in a swing unless
+            // the paw trails back as a real cat's does.
+            study.pawTrail = 0.85
+        }
     }
 
     /// A sheet of points, `across` by `along`, lit on both sides.
@@ -208,11 +256,19 @@ struct TabbyCast: CastMember {
     }
 
     func build(_ mesh: inout Skin, paint: Int) {
+        if let model = TabbyModel.shared, TabbyModel.page != nil {
+            buildModel(&mesh, model, paint: paint)
+            return
+        }
         let flat = paint, drawn = paint + 1
-        FelinePortrait.tabbySkull(&mesh, page: paint + 3)
+        TabbyHead.skull(&mesh, page: paint + 3, side: paint + 7)
         mesh.remove([.earL, .earR])
-        if !FelinePortrait.pinna(&mesh, actor: .tabby, page: paint + 3, side: 1)
-            || !FelinePortrait.pinna(&mesh, actor: .tabby, page: paint + 3, side: -1)
+        // The hollows are read off the front study graded to the pink of
+        // the skin under the hairs: the photograph's are lit from behind
+        // and read grey on the model.
+        let hollow = paint + 8 < mesh.textile.swatches.count ? paint + 8 : nil
+        if !FelinePortrait.pinna(&mesh, actor: .tabby, page: paint + 3, side: 1, hollow: hollow)
+            || !FelinePortrait.pinna(&mesh, actor: .tabby, page: paint + 3, side: -1, hollow: hollow)
         { ears(&mesh, drawn) }
         face(&mesh, flat, drawn)
         FelinePortrait.paws(&mesh, actor: .tabby, page: paint + 6)
@@ -229,6 +285,174 @@ struct TabbyCast: CastMember {
         AnimalKeepsakes.recordPaws(mesh, actor: .tabby)
         AnimalContact.record(mesh, actor: .tabby,
             bones: Set(Self.limbs.flatMap { [$0.upper, $0.lower, $0.end, $0.paw] } + [.head, Part.jaw]))
+    }
+
+    /// Tripo's kitten, whole, on the rig: the props of its turns are ours.
+    /// Pages: the palette, the drawn pictures, the colours of its own
+    /// things, then the model's texture (`pages`).
+    private func buildModel(_ mesh: inout Skin, _ model: RiggedModel, paint: Int) {
+        things(&mesh, paint, paint + 1)
+        buildIndividuality(&mesh, page: paint + 2)
+        if let fit = TabbyModel.fit {
+            glints(&mesh, fit, paint)
+            lids(&mesh, fit, page: paint + 3)
+            whiskers(&mesh, fit, paint)
+            mouth(&mesh, fit, paint)
+        }
+        mesh.bind(model, page: paint + 3, follow: TabbyModel.follow(model), place: TabbyModel.place(model))
+        AnimalKeepsakes.recordPaws(mesh, actor: .tabby)
+        AnimalContact.record(mesh, actor: .tabby,
+            bones: Set(Self.limbs.flatMap { [$0.upper, $0.lower, $0.end, $0.paw] } + [.head, Part.jaw]))
+    }
+
+    /// Lids for the model's painted eyes: a fold of the fur over each, a
+    /// dark line along its edge, on the dome of the eye. Each hangs from
+    /// the top of its eye and is drawn down over it (`dress`); open, it is
+    /// nothing. It starts a little above the eye, its top edge and corners
+    /// sunk into the fur of the brow, so no rim of it shows: only the fur
+    /// coming down and the line where it shuts.
+    private func lids(_ mesh: inout Skin, _ fit: TabbyModel.Fit, page: Int) {
+        let r = fit.eyeSize, dome = 3.6 * r
+        for (bone, side) in [(Part.lidL, Float(1)), (Part.lidR, Float(-1))] {
+            let fur = side > 0 ? fit.lidL : fit.lidR
+            let first = mesh.vertices.count
+            sheet(&mesh, bone, Paint(page, fur.x, fur.y), across: 14, along: 12) { u, v in
+                // Shut, the edge is the curve of a closed cat's eye: low in
+                // the middle, up at the corners.
+                let across = 2 * u - 1
+                let x = across * 1.18 * r, y = r * (0.3 - v * (2.4 - 0.5 * across * across))
+                let below = y + 1.05 * r
+                let sunk = 0.005 * max(0, 1 - v / 0.2) + 0.004 * max(0, abs(across) - 0.75) / 0.25
+                let z = 0.005 + 0.006 * v + sqrt(max(0, dome * dome - x * x - below * below)) - dome - sunk
+                // Fur, a darker fold of it, and the dark line where it shuts.
+                return (V(x, y, z), v > 0.86 ? fit.lash : v > 0.62 ? fit.stripe : fur)
+            }
+            // Drawn as the model is (Kinetic.metal: a bound model's points),
+            // so the fold of fur is lit as the fur round it. The sheet's own
+            // normals face into the head; out, they take the light the fur
+            // round them takes.
+            for k in first..<mesh.vertices.count {
+                mesh.vertices[k].uv.z = -0.25
+                mesh.vertices[k].uv.w = -1
+                let n = mesh.vertices[k].normal
+                mesh.vertices[k].normal = V4(-n.x, -n.y, -n.z, n.w)
+            }
+        }
+    }
+
+    /// A window caught in each eye, up and toward the light, as the cat
+    /// made in code has (TabbyHead.eye): the model's painted eyes sit in a
+    /// shallow dish, so the light alone makes no clear highlight in them.
+    /// The lids, shut, lie over it.
+    private func glints(_ mesh: inout Skin, _ fit: TabbyModel.Fit, _ flat: Int) {
+        let glint = Self.palette.paint(Ink.white.rawValue, on: flat, glow: 0.7)
+        let r = fit.eyeSize
+        for side: Float in [1, -1] {
+            let axes = fit.lid(side).axes, eye = side > 0 ? fit.eyeL : fit.eyeR
+            let at = eye + axes * V(-0.26 * side * r, 0.3 * r, 0.0025)
+            mesh.ball(.head, glint, at: at - fit.head, radii: V(0.085, 0.07, 0.02) * r, rot: axes, rings: 4, sides: 10)
+        }
+    }
+
+    /// Fine whiskers from the pads of the muzzle, five a side in a fan:
+    /// out to the side and a little ahead, the upper ones level, the lower
+    /// ones down, each curving forward toward its tip. Tripo's own hung
+    /// like a beard and were as thick as the fur (prep.py folds them away).
+    private func whiskers(_ mesh: inout Skin, _ fit: TabbyModel.Fit, _ flat: Int) {
+        guard let padL = fit.padL, let padR = fit.padR else { return }
+        let white = ink(.white, flat, light: 1.05)
+        for (pad, side) in [(padL, Float(1)), (padR, Float(-1))] {
+            for k in 0..<5 {
+                let f = Float(k) / 4
+                // Rows from the top of the pad down; the lower ones shorter.
+                let root = pad - fit.head + V(-0.003 * f, 0.007 - 0.014 * f, 0)
+                var way = simd_normalize(V(0.34 - 0.1 * f, 0.16 - 0.5 * f, side))
+                let length = (0.125 - 0.022 * f) / 3
+                var at = root
+                for part in 0..<3 {
+                    let r0 = 0.00072 * (1 - Float(part) / 3.4), r1 = 0.00072 * (1 - Float(part + 1) / 3.4)
+                    let to = at + way * length
+                    mesh.rod(.head, white, from: at, to: to, radius: r0, end: r1, rounded: false, sides: 5)
+                    at = to
+                    // Each bends ahead, and droops a little at the end.
+                    way = simd_normalize(way + V(0.16, -0.05 - 0.05 * f, 0))
+                }
+            }
+        }
+    }
+
+    /// The inside of the mouth, out of sight until the jaw drops: the roof
+    /// and two small fangs on the head; the floor, the tongue and the lower
+    /// fangs on the jaw (Part.jaw, hung at the model's hinge by `dress`).
+    private func mouth(_ mesh: inout Skin, _ fit: TabbyModel.Fit, _ flat: Int) {
+        guard let hinge = fit.hinge, let gape = fit.gape, let corner = fit.corner else { return }
+        // The parting runs round the muzzle from corner to corner: the
+        // inside fills all of its width (`corner.z` is half of it, `gape.z`
+        // its middle across), short of the skin when the mouth is shut.
+        let wide = 0.6 * corner.z, mid = V(0, 0, gape.z)
+        let dark = ink(.mouth, flat, light: 1.6), tongue = ink(.tongue, flat, gloss: 0.3)
+        let tooth = ink(.white, flat, gloss: 0.4)
+        let front = V(gape.x, gape.y, 0) + mid
+        func onHead(_ p: V) -> V { p - fit.head }
+        func onJaw(_ p: V) -> V { p - hinge }
+        mesh.ball(.head, dark, at: onHead(front + V(-0.03, 0.012, 0)), radii: V(0.028, 0.016, wide), rings: 8, sides: 16)
+        mesh.ball(Part.jaw, dark, at: onJaw(front + V(-0.032, 0.018, 0)), radii: V(0.028, 0.02, wide), rings: 8, sides: 16)
+        // The tongue lies on the floor of the mouth, just behind the lower lip.
+        mesh.ball(Part.jaw, tongue, at: onJaw(front + V(-0.022, -0.0015, 0)), radii: V(0.016, 0.005, 0.45 * wide),
+                  rings: 6, sides: 10)
+        for z: Float in [-0.009, 0.009] {
+            mesh.rod(.head, tooth, from: onHead(front + V(-0.012, 0.002, z)), to: onHead(front + V(-0.011, -0.007, z)),
+                     radius: 0.0016, end: 0.0003, rounded: false, sides: 6)
+            mesh.rod(Part.jaw, tooth, from: onJaw(front + V(-0.015, -0.006, z * 0.9)),
+                     to: onJaw(front + V(-0.014, 0.002, z * 0.9)), radius: 0.0014, end: 0.0003, rounded: false, sides: 6)
+        }
+    }
+
+    /// The model's ears stand where it has them on its skull. The rig's
+    /// own turn of each (laid back in a run, thrown by a stop) is kept;
+    /// its resting lean, made for the ears built in code, is not.
+    private func placeEars(_ sk: inout Skeleton, _ fit: TabbyModel.Fit) {
+        let skull = sk.turn(.head), at = sk.origin(.head)
+        for (bone, side, base) in [(Bone.earL, Float(1), fit.earL), (Bone.earR, Float(-1), fit.earR)] {
+            let rest = rz(0.068 * side) * rx(side * 0.2) * ry(-0.23 * side)
+            let own = skull.transpose * sk.turn(bone) * rest.transpose
+            sk.put(bone, at: at + skull * (base - fit.head), rot: skull * own)
+        }
+    }
+
+    /// A sitting cat rests on its hocks: the long last part of each hind
+    /// leg lies along the ground from the toes back under the rump, and the
+    /// knee comes forward beside the belly. The rig's sit keeps that part
+    /// standing, which leaves the model's knee up behind like a lump.
+    private func sitOnHocks(_ sk: inout Skeleton, _ sit: Float) {
+        let amount = ease(sit)
+        guard amount > 0.001 else { return }
+        let was = Cat(sk)
+        var cat = was
+        for (i, leg) in Self.limbs.enumerated() where !leg.fore {
+            cat.ankles[i] = mixf(was.ankles[i], 1.42, amount)
+            cat.poles[i] = V(1, 0.35, 0)
+        }
+        cat.level = 1
+        pose(&sk, from: was, to: cat)
+    }
+
+    /// A cat on the move carries its head low, the eyes under the line of
+    /// its back (photographs: about three quarters of the height at the
+    /// withers); standing, a little lower than the model was made with it.
+    /// Sitting, it holds it up.
+    private func carryHead(_ sk: inout Skeleton, _ m: LiveMotion) {
+        let moving = ease(Float(m.pace)) * (1 - ease(Float(m.air)))
+        let low = (TabbyCarriage.standing + TabbyCarriage.walking * moving) * (1 - ease(Float(m.sit)))
+        guard low > 0.0005 else { return }
+        let was = Cat(sk)
+        var cat = was
+        // Lowered on a reaching neck, not pushed down into it: the head
+        // goes forward as it goes down, so the skin of the nape is not
+        // folded.
+        cat.nod = V(TabbyCarriage.ahead * moving + TabbyCarriage.reach * low, -low, 0)
+        cat.pitch = TabbyCarriage.nose * moving * (1 - ease(Float(m.sit)))
+        pose(&sk, from: was, to: cat)
     }
 
     /// Two ears in the round, on the rig's own ear bones: a cupped
@@ -260,33 +484,41 @@ struct TabbyCast: CastMember {
     /// Eyes, lids, nose, whiskers and the lower jaw.
     private func face(_ mesh: inout Skin, _ flat: Int, _ drawn: Int) {
         for (lid, side) in [(Part.lidL, Float(1)), (Part.lidR, Float(-1))] {
-            let axes = Head.eyeAxes(side)
-            let at = Head.mirrored(Head.eye, side)
-            FelinePortrait.eye(&mesh, actor: .tabby, page: flat + 3, side: side, at: at, axes: axes)
-            FelinePortrait.pupil(&mesh, .head, paint: ink(.dark, flat), at: FelinePortrait.anchor(.tabby, side, fallback: at), axes: axes)
-            FelinePortrait.lid(&mesh, actor: .tabby, page: flat + 3, bone: lid, side: side)
+            TabbyHead.eye(&mesh, page: flat + 3, pupil: ink(.dark, flat),
+                          glint: Self.palette.paint(Ink.white.rawValue, on: flat, glow: 0.7), side: side)
+            TabbyHead.lid(&mesh, page: flat + 3, bone: lid, side: side)
         }
-        mesh.ball(.head, ink(.nose, flat, gloss: 0.55), at: Head.nose, radii: V(0.0095, 0.0085, 0.0135), rings: 6, sides: 10)
+        // The leather of the nose: a rounded wedge, wider above than below,
+        // wet enough to catch the light.
+        let grow = TabbyHead.grow
+        mesh.ball(.head, ink(.nose, flat, gloss: 0.6), at: Head.nose, radii: V(0.0085, 0.0105, 0.0175) * 1.15,
+                  rings: 8, sides: 14)
         // Whiskers: three a side from the pad of the muzzle, fanned so
         // that they show from the side as well as from the front.
         let white = ink(.white, flat, light: 1.05)
         for side: Float in [1, -1] {
-            let root = V(0.168, -0.004, 0.034 * side)
+            let root = TabbyHead.whiskers(side)
             for (k, way) in [V(0.42, 0.2, 0.7), V(0.36, -0.06, 0.78), V(0.2, -0.34, 0.72)].enumerated() {
                 let d = simd_normalize(V(way.x, way.y, way.z * side))
-                let from = root + V(-0.004 * Float(k), -0.006 * Float(k), 0)
+                let from = root + V(-0.004 * Float(k), -0.006 * Float(k), 0) * grow
                 mesh.rod(
-                    .head, white, from: from, to: from + d * (0.125 - 0.012 * Float(k)), radius: 0.00050,
+                    .head, white, from: from, to: from + d * (0.125 - 0.012 * Float(k)) * grow, radius: 0.00050,
                     end: 0.00011, rounded: false, sides: 5)
             }
         }
         // The lower jaw, from its hinge forward: chin outside, mouth and
         // tongue on top of it, out of sight until it drops.
-        mesh.ball(Part.jaw, ink(.cream, flat), at: V(0.03, -0.008, 0), radii: V(0.034, 0.013, 0.03), rings: 8, sides: 12)
-        mesh.ball(Part.jaw, ink(.mouth, flat), at: V(0.028, 0.002, 0), radii: V(0.031, 0.012, 0.026), rings: 8, sides: 12)
+        // The chin wears the fur of the photographed chin, lit as the
+        // rest of the coat is.
+        // Grown with the head, and as short as its muzzle.
+        let jaw = V(0.86, 1, 1) * grow
+        let chin = Paint(flat + 4, 0.735, 0.715).finished(.photograph)
+        mesh.ball(Part.jaw, chin, at: V(0.034, -0.007, 0) * jaw, radii: V(0.04, 0.012, 0.027) * jaw, rings: 10, sides: 14)
+        mesh.ball(Part.jaw, ink(.mouth, flat), at: V(0.032, 0.002, 0) * jaw, radii: V(0.036, 0.011, 0.023) * jaw,
+                  rings: 8, sides: 12)
         mesh.ball(
-            Part.jaw, ink(.tongue, flat, gloss: 0.3), at: V(0.036, 0.008, 0), radii: V(0.024, 0.007, 0.014), rings: 6,
-            sides: 10)
+            Part.jaw, ink(.tongue, flat, gloss: 0.3), at: V(0.04, 0.007, 0) * jaw, radii: V(0.027, 0.0065, 0.014) * jaw,
+            rings: 6, sides: 10)
     }
 
     /// Toes on every paw, and the pads under them.
@@ -360,7 +592,7 @@ struct TabbyCast: CastMember {
         let t = Float(m.seconds)
         var mien = Mien()
         let blink = max(now(t, every: 4.3, at: 0.2, for: 0.22), now(t, every: 7.9, at: 0.55, for: 0.26))
-        mien.lids = max(0.1 + 0.3 * Float(m.tired), blink)
+        mien.lids = max(0.35 * Float(m.tired), blink)
         mien.earL = 0.5 * now(t, every: 6.1, at: 0.7, for: 0.3)
         mien.earR = 0.5 * now(t, every: 8.7, at: 0.35, for: 0.34)
         return mien
@@ -375,10 +607,22 @@ struct TabbyCast: CastMember {
             sk.move([bone], turn: skull * rx(side * flat) * rz(back) * skull.transpose, about: sk.origin(bone))
         }
         for (bone, shut, side) in [(Part.lidL, mien.lidL, Float(1)), (Part.lidR, mien.lidR, Float(-1))] {
-            FelinePortrait.poseLid(&sk, bone, at: FelinePortrait.anchor(.tabby, side, fallback: Head.mirrored(Head.eye, side)), axes: Head.eyeAxes(side), amount: shut)
+            if let fit = TabbyModel.fit, TabbyModel.page != nil {
+                let lid = fit.lid(side), amount = sat(shut)
+                sk.attach(bone, to: .head, at: lid.at, rot: lid.axes,
+                          scale: amount > 0.02 ? V(1, amount, 1) : .zero)
+                continue
+            }
+            FelinePortrait.poseLid(&sk, bone, at: TabbyHead.seat(side), axes: Head.eyeAxes(side), amount: shut,
+                                   height: TabbyHead.eyeRadii.y)
         }
         let open = max(0, mien.jaw)
-        if open > 0.002 {
+        if let fit = TabbyModel.fit, TabbyModel.page != nil, let hinge = fit.hinge {
+            // The model's lower jaw is part of its skin: always in place,
+            // turned about its hinge. Its jaw is long, so it turns less
+            // than the drawn cat's for the same gape.
+            sk.attach(Part.jaw, to: .head, at: hinge - fit.head, rot: rz(-TabbyCarriage.gape * open), scale: V(1, 1, 1))
+        } else if open > 0.002 {
             let size = ease(open / 0.1)
             sk.attach(Part.jaw, to: .head, at: Head.hinge, rot: rz(-open), scale: V(repeating: size))
         }
@@ -698,7 +942,7 @@ struct TabbyCast: CastMember {
         let fold = w * folding * (1 - rising)
         let asleep = take.rise(1.6, 3.0) * (1 - take.ending(1.5, 1.2))
         let breath = sin(2 * .pi * 0.42 * t)
-        cat.trunk.root.y += (0.156 + 0.006 * breath - cat.trunk.root.y) * fold
+        cat.trunk.root.y += (Kitten.loafHeight + 0.006 * breath - cat.trunk.root.y) * fold
         cat.trunk.bend += 0.2 * fold
         cat.level = fold
         // Paws tucked under the chest, hocks on the ground.
@@ -787,8 +1031,11 @@ struct TabbyCast: CastMember {
             cat.toes[i] = mix3(cat.toes[i], to, over)
             cat.ankles[i] += ((fore ? 0.9 : 0.8) - cat.ankles[i]) * over
         }
-        cat.nod = V(0.02, -0.13, 0) * over
-        cat.pitch = 0.25 * over
+        // The model's whiskers hang long: its head rests less low, or they
+        // go through the floor.
+        let model = TabbyModel.page != nil
+        cat.nod = V(0.02, model ? -0.2 : -0.13, 0) * over
+        cat.pitch = (model ? 0.15 : 0.25) * over
         mien.lids = mixf(mien.lids, 0.7, over)
         mien.jaw = 0.12 * over
         let roll = -v * (2.3 + 0.16 * wriggle) * over
@@ -956,9 +1203,12 @@ struct TabbyCast: CastMember {
         }
         mien.lids = mixf(mien.lids, 1, lying)
         mien.jaw = max(mien.jaw, 0.28 * lying)
+        // It keeps its head a little up off the floor, its big ears clear.
+        cat.tilt += 0.5 * v * lying
         let turn = 2 * .pi * Chase.turns(t)
         let spin = v * w * atan2(sin(turn), cos(turn))
-        return (V(0, (0.14 - cat.trunk.root.y) * lying, 0), -v * (1.45 * lying + lean), spin)
+        // Laid on its side the trunk rests on its own half breadth.
+        return (V(0, (Kitten.lyingHeight - cat.trunk.root.y) * lying, 0), -v * (1.45 * lying + lean), spin)
     }
 
     // MARK: Every frame
@@ -986,6 +1236,11 @@ struct TabbyCast: CastMember {
 
     func finish(_ sk: inout Skeleton, _ m: LiveMotion) {
         defer { finishIndividuality(&sk, m) }
+        if let fit = TabbyModel.fit, TabbyModel.page != nil {
+            placeEars(&sk, fit)
+            sitOnHocks(&sk, Float(m.sit))
+            carryHead(&sk, m)
+        }
         var mien = idle(m)
         if let take = Take(m), take.w > 0.001 {
             let was = Cat(sk)
@@ -1038,11 +1293,14 @@ struct TabbyCast: CastMember {
                 // and the tail lies along the ground with its end beating.
                 sk.move([.head, .earL, .earR], turn: rx(-0.7 * roll), about: sk.origin(.head))
                 let time = take.t
+                // The model's tail leaves the rump lower down and is thick
+                // with fur: it starts out along the floor, not down to it.
+                let drop: Float = TabbyModel.page != nil ? 0.2 : 0.9
                 layTail(
                     &sk, from: sk.origin(.tail0),
                     shape: { p in
                         let beat = 0.5 * sat((p - 0.55) / 0.45) * max(0, sin(2 * .pi * 1.1 * time - 2 * p))
-                        return Skeleton.swing(from: V(0, -1, 0), to: V(-1, -0.9 * sat(1 - p / 0.3) + beat, 0))
+                        return Skeleton.swing(from: V(0, -1, 0), to: V(-1, -drop * sat(1 - p / 0.3) + beat, 0))
                     }, weight: flopped)
             }
             if let snubbed {
@@ -1066,6 +1324,17 @@ struct TabbyCast: CastMember {
     }
 }
 
+/// How far Tripo's kitten lowers its head, in body heights (`carryHead`).
+enum TabbyCarriage {
+    static let standing: Float = 0.095, walking: Float = 0.033, ahead: Float = 0.03
+    /// How far ahead the head goes for each unit it is lowered.
+    static let reach: Float = 0.4
+    /// The nose a little down on the move.
+    static let nose: Float = -0.12
+    /// Radians the model's jaw turns per radian of the drawn cat's.
+    static let gape: Float = 0.5
+}
+
 private extension Take {
     /// From 0 to 1 as the end comes: between `from` and `to` seconds before it.
     func ending(_ from: Float, _ to: Float) -> Float { ease((from - (length - t)) / max(0.0001, from - to)) }
@@ -1077,7 +1346,13 @@ extension TabbyCast {
         0xE6C992, 0x426B73, 0x70AEB3, 0x628A41, 0xAC753E, 0xF3EFE0, 0x4D392C, 0xCF7861,
         0xB86B58, 0xD9947F, 0x894D45, 0xE6C5A3,
     ])
-    func pages() -> [CGImage] { individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + FelinePortrait.pages(.tabby) + QuadrupedFinish.pages(.tabby) }
+    func pages() -> [CGImage] {
+        if let model = TabbyModel.page {
+            return individualityBasePages() + [Self.individualityColors.page(), model].compactMap { $0 }
+        }
+        return individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + FelinePortrait.pages(.tabby).enumerated().map { $0.offset < 2 ? TabbyHead.warmed($0.element) ?? $0.element : $0.element }
+        + QuadrupedFinish.pages(.tabby)
+        + [TabbyHead.sidePage(), TabbyHead.hollowPage()].compactMap { $0 } }
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
         sk.move(

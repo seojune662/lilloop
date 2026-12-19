@@ -59,6 +59,9 @@ struct Drive {
     var sit, touch: Float
     var aim: UV
     var lift, flutter, stance, headLead, breathOffset, lead: Float
+    /// Which way the figure faces across the screen: 1 to the right, -1
+    /// to the left, 0 straight at the viewer.
+    var facing: Float = 1
     init(_ m: LiveMotion, run speed: Float) {
         t = Float(m.seconds)
         cycles = Float(m.stride.truncatingRemainder(dividingBy: 1024))
@@ -73,6 +76,7 @@ struct Drive {
         wobble = Float(m.wobble)
         tired = Float(m.tired)
         let side = min(1, max(-1, cos(Float(m.heading)) * 1.3))
+        facing = side
         // A support can vanish under a seated figure. Release the hands
         // and hips as the flight solver takes over, also during a turn.
         let planted = (1 - air) * (1 - grip)

@@ -28,13 +28,14 @@ extension NSWindow {
         cg.fill(rect)
         cg.draw(source, in: rect)
         // cacheDisplay may omit an occluded scroll document after a
-        // resize. Its own backing layers still contain the Store preview.
-        if let stage = content.firstChild(PracticeStage.self),
-            let page = stage.enclosingScrollView?.documentView, let layer = page.layer {
+        // resize, or the first page a window that is never shown opens on.
+        // The page's own backing layers still contain it. The page is the
+        // widest scrolling area that is not the sidebar's list.
+        if let scroll = content.scrollingPage(), let page = scroll.documentView, let layer = page.layer {
             let area = page.convert(page.bounds, to: nil)
-            let left = stage.convert(stage.bounds, to: nil).minX - 16
+            let shown = scroll.contentView.convert(scroll.contentView.bounds, to: nil)
             cg.saveGState()
-            cg.clip(to: area.intersection(CGRect(x: left, y: 0, width: rect.width - left, height: rect.height)))
+            cg.clip(to: area.intersection(shown).intersection(rect))
             cg.setFillColor(CGColor(gray: light ? 1 : 0.14, alpha: 1))
             cg.fill(rect)
             cg.translateBy(x: area.minX, y: page.isFlipped ? area.maxY : area.minY)
@@ -87,6 +88,19 @@ extension NSView {
         if let result = self as? T { return result }
         for view in subviews { if let found = view.firstChild(target) { return found } }
         return nil
+    }
+    private func everyChild<T: NSView>(_ target: T.Type) -> [T] {
+        ((self as? T).map { [$0] } ?? []) + subviews.flatMap { $0.everyChild(target) }
+    }
+    /// The window page's scroll view: the widest one holding neither a list
+    /// nor text.
+    fileprivate func scrollingPage() -> NSScrollView? {
+        everyChild(NSScrollView.self)
+            .filter { scroll in
+                guard let page = scroll.documentView, !scroll.isHidden, scroll.bounds.width > 200 else { return false }
+                return !(page is NSTableView) && !(page is NSTextView)
+            }
+            .max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
     }
 }
 #endif

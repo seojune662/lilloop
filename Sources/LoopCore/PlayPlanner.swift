@@ -13,7 +13,7 @@ struct Ability: Sendable {
         wings = [.mallard, .puffin, .parrot, .owl, .jet].contains(actor)
         let values: (CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)
         switch actor {
-        case .tabby, .tuxedo, .siamese: values = (2.76, 1.85, 0.86, 1.47, 1.26)
+        case .tabby, .tuxedo, .siamese: values = (2.76, 1.85, 0.86, 1.47, 0.86)
         case .corgi, .fox, .raccoon: values = (2.54, 1.24, 0.74, 1.19, 1.13)
         case .rabbit: values = (2.26, 1.66, 0.72, 1.22, 0.94)
         case .panda: values = (1.48, 0.76, 0.87, 0.82, 0.79)

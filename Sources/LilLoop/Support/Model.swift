@@ -138,9 +138,13 @@ final class Model {
     /// What the store charges for. Nil in a build that does not sell: every
     /// character is free to take. See Purchasing.swift.
     var storefront: Storefront?
-    /// A checkout was opened in the browser and the server has not said
-    /// what came of it.
+    /// A checkout was opened and the server has not said what came of it.
     var awaitingPayment = false
+    /// The page of the last checkout opened here, shown in the app's own
+    /// window while `showingCheckout` (CheckoutSheet.swift), and in the
+    /// browser on request. Cleared when a purchase arrives.
+    var checkoutPage: URL?
+    var showingCheckout = false
     @ObservationIgnored let purchases: Purchases?
     @ObservationIgnored var till = Till()
 

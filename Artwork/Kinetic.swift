@@ -129,6 +129,11 @@ package final class Kinetic: @unchecked Sendable {
             // the skeleton avoids six unused atlas pages and a discarded loft.
             costume = Biped(actor)
             pages = []
+        } else if actor == .tabby, TabbyModel.page != nil {
+            // Tripo's kitten, whole, on the shared rig (Cast/TabbyModel.swift):
+            // no photographed coat and no loft under it.
+            costume = Quadruped(actor)
+            pages = []
         } else {
             let photos = ActionPhotos.shared
             guard let side = photos.shot(actor.rawValue, 11)?.image,
@@ -137,7 +142,7 @@ package final class Kinetic: @unchecked Sendable {
             let study = [0, 8, 9, 1].map { photos.shot(actor.rawValue, $0)?.image ?? side }
             pages = [side, front] + study
             if actor.wearsGear {
-                costume = Biped(actor)
+                costume = Biped(actor, kit: kit)
             } else if actor.isBird {
                 costume = Avian(actor)
             } else {
@@ -173,6 +178,8 @@ package final class Kinetic: @unchecked Sendable {
 private final class Body: @unchecked Sendable {
     let rig: any Rigging
     let vertices, indices: MTLBuffer
+    /// What the points of a bound model follow. A stand-in for the rest.
+    let influences, binds: MTLBuffer
     let cloth: MTLTexture
     let n, cost: Int
     let volumes: [AirVolume]
@@ -194,6 +201,11 @@ private final class Body: @unchecked Sendable {
             let i = gpu.makeBuffer(bytes: mesh.indices, length: mesh.indices.count * 4),
             let t = gpu.makeTexture(descriptor: texture)
         else { return nil }
+        let blend = mesh.influences.isEmpty ? [Influence()] : mesh.influences
+        guard let f = gpu.makeBuffer(bytes: blend, length: blend.count * MemoryLayout<Influence>.stride),
+            let b = gpu.makeBuffer(bytes: mesh.binds, length: mesh.binds.count * MemoryLayout<BindFrame>.stride)
+        else { return nil }
+        influences = f; binds = b
         fabric.pixels.withUnsafeBytes {
             t.replace(
                 region: MTLRegionMake2D(0, 0, fabric.width, fabric.height), mipmapLevel: 0,
@@ -207,7 +219,7 @@ private final class Body: @unchecked Sendable {
         upload.commit()
         self.rig = rig; self.grade = grade; vertices = v; indices = i; cloth = t; n = mesh.indices.count
         volumes = mesh.volumes
-        cost = v.length + i.length + t.allocatedSize + volumes.count * MemoryLayout<AirVolume>.stride
+        cost = v.length + i.length + f.length + t.allocatedSize + volumes.count * MemoryLayout<AirVolume>.stride
         boxes = mesh.regions.enumerated().compactMap { (index, box) in
             guard box.min.x.isFinite else { return nil }
             return (index, (box.max + box.min) * 0.5, (box.max - box.min) * 0.5)
@@ -378,6 +390,8 @@ private final class SkinRenderer {
             caster.setVertexBuffer(palette, offset: 0, index: 1)
             var camera = UInt32(pass)
             caster.setVertexBytes(&camera, length: MemoryLayout<UInt32>.stride, index: 2)
+            caster.setVertexBuffer(body.influences, offset: 0, index: 5)
+            caster.setVertexBuffer(body.binds, offset: 0, index: 6)
             caster.setFragmentTexture(body.cloth, index: 0)
             caster.drawIndexedPrimitives(
                 type: .triangle, indexCount: body.n, indexType: .uint32, indexBuffer: body.indices, indexBufferOffset: 0)
@@ -408,6 +422,8 @@ private final class SkinRenderer {
         body.projection.withUnsafeBytes { bytes in
             encoder.setVertexBytes(bytes.baseAddress!, length: bytes.count, index: 3)
         }
+        encoder.setVertexBuffer(body.influences, offset: 0, index: 5)
+        encoder.setVertexBuffer(body.binds, offset: 0, index: 6)
         encoder.setFragmentTexture(body.cloth, index: 0)
         encoder.setFragmentTexture(shadow, index: 1)
         encoder.setFragmentTexture(library.relief, index: 2)

@@ -137,7 +137,20 @@ struct FootballCast: CastMember {
             star(8, 39, 19, 0.2, 0xFFD83A)
             star(8, 24, 11, 0.2, 0xFFFBE0)
         }
-        return [ramps, burst, jersey(), numberPatch(), FootballMaterials.page(kit), FootballMaterials.face(kit.tone.rgb)].compactMap { $0 }
+        let pages = [ramps, burst, jersey(), numberPatch(), FootballMaterials.page(kit), FootballMaterials.face(kit.tone.rgb)]
+        // The whole model's texture for this uniform comes last (FootballModel.swift).
+        return (pages + [FootballModel.page(for: kit)]).compactMap { $0 }
+    }
+
+    /// A whole model keeps the rig's shoulders, which every throw and
+    /// catch is measured from (its chest is drawn to them in
+    /// FootballModel.place), and brings the rest of its build: the head as
+    /// high above them as on the model, and their width.
+    func tune(_ study: inout Biped.Study) {
+        guard FootballModel.uses(kit), let model = FootballModel.shared, let fit = FootballModel.proportions(model)
+        else { return }
+        study.head.y = study.shoulder.y - (fit.head - fit.shoulder)
+        study.shoulderSpan = fit.span
     }
 
     /// Plain athletic typesetting, with no team's proprietary number set.
@@ -538,6 +551,20 @@ struct FootballCast: CastMember {
     }
 
     func build(_ mesh: inout Skin, paint: Int) {
+        if let model = FootballModel.shared, FootballModel.uses(kit) {
+            // One whole model on the rig in place of everything below; the
+            // ball and the props stay ours.
+            mesh.remove(Set(Bone.allCases))
+            ball(&mesh, paint)
+            props(&mesh, paint)
+            AthleteTailoring.compact(&mesh)
+            let rest = Biped(.football, kit: kit).pose(LiveMotion(), view: .wall)
+            if let place = FootballModel.place(model, rest: rest) {
+                mesh.bind(model, page: mesh.textile.swatches.count - 1, follow: FootballModel.follow(model), place: place,
+                          finish: FootballModel.finish)
+            }
+            return
+        }
         mesh.remove([.head, .neck, .ball, .handL, .handR, .trunk, .pelvis, .thighL, .thighR, .armL, .armR, .elbowL, .elbowR,
                      .wristL, .wristR, .calfL, .calfR, .footL, .footR])
         recolorRig(&mesh, paint)
@@ -2887,6 +2914,7 @@ struct FootballCast: CastMember {
             }
         }
         if m.poleGrip > 0.001, !m.hasLooseBall { pole(&sk, m, &grips) }
+        tuck(&sk, m, &grips)
         if let pass = m.pass, pass.presence > 0.001 { passing(&sk, m, pass, &grips) }
         fingers(&sk, near: true, grips.near)
         fingers(&sk, near: false, grips.far)
@@ -2894,6 +2922,27 @@ struct FootballCast: CastMember {
         AthleteTailoring.poseHips(&sk)
         AthleteTailoring.poseJointTube(&sk, upper: .armL, lower: .elbowL, rings: Spare.elbowL, length: 0.166, span: 0.030)
         AthleteTailoring.poseJointTube(&sk, upper: .armR, lower: .elbowR, rings: Spare.elbowR, length: 0.166, span: 0.030)
+        // Last of all, the whole figure goes round (LoopCore/PoleDismount.swift).
+        AerialRig.tumble(&sk, m)
+    }
+
+    /// A back tuck off a wall: the knees come up to the chest and the free
+    /// hand takes the near shin, while the ball stays under the other arm.
+    /// The tuck opens again at both ends of the turn.
+    private func tuck(_ sk: inout Skeleton, _ m: LiveMotion, _ grips: inout Grips) {
+        let spin = abs(Float(m.tumble))
+        guard spin > 0.001 else { return }
+        let w = sin(min(1, spin / (2 * .pi)) * .pi)
+        for side: Float in [-1, 1] {
+            let hip = sk.origin(AerialRig.limbs(side).thigh)
+            // Heels in under the seat, so that the knees come up to the chest.
+            AerialRig.foot(&sk, side, hip + V(0.09, -0.07, side * 0.05), w, pitch: -0.6, pole: V(0.8, 1, side * 0.15))
+        }
+        let hip = sk.origin(.thighL)
+        AerialRig.hand(&sk, 1, hip + V(0.19, 0.06, 0.09), w, pole: V(-0.2, -0.5, 1))
+        grips.near = grips.near.toward(.hold, w)
+        // Going over backwards the eyes look for the ground behind.
+        sk.swivel(.head, rz(0.22 * w))
     }
 }
 

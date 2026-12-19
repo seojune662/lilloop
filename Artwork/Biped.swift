@@ -18,6 +18,12 @@ struct Biped: Rigging {
         var front = Skin.Face(1, 0.51, 0.083, 0.43, 0.17)
         var pace: Float = 2.83, span: Float = 1.17
         var thigh: Float = 0.064, ankle: Float = 0.028
+        /// The football player's chest leans ahead of its shoulders, by
+        /// the first in play and the second less at rest.
+        var chestLean: (Float, Float) = (0.183, 0.144)
+        /// Upper arm and forearm, thigh and shin, where a whole model
+        /// brings its own (SoccerModel); otherwise from the landmarks.
+        var arm: UV?, leg: UV?
     }
     let actor: DesktopActor
     let age: Stage
@@ -38,6 +44,8 @@ struct Biped: Rigging {
             let p = mesh.vertices[Int(index)].point
             if p.w == left || p.w == right { points.insert(UV(p.x, p.y)) }
         }
+        // Boots of a model bound whole (SkinBinding.swift).
+        for p in mesh.boundPoints(on: .footL) + mesh.boundPoints(on: .footR) { points.insert(UV(p.x, p.y)) }
         var edge = [UV]()
         for p in points.sorted(by: { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }) {
             while edge.count > 1 {
@@ -64,7 +72,9 @@ struct Biped: Rigging {
     private var dress: Bool { actor == .original && (age == .senior || age == .child) }
     private var hem: Float { age == .child ? 0.687 : age == .senior ? 0.892 : 0.568 }
     private var young: Bool { age == .toddler || age == .child }
-    init(_ actor: DesktopActor) {
+    /// `kit` matters to the football player only: a uniform worn on the
+    /// whole model (FootballModel) brings that model's proportions.
+    init(_ actor: DesktopActor, kit: SportsKit = SportsKit()) {
         self.actor = actor; self.age = .adult
         var p = Study()
         switch actor {
@@ -119,7 +129,7 @@ struct Biped: Rigging {
             ]
             p.pace = 1.84; p.span = 0.91; p.large = 1.22; p.thigh = 0.071; p.ankle = 0.051
         }
-        Cast.member(actor, stage: .adult, look: .first).tune(&p)
+        Cast.member(actor, stage: .adult, look: .first, kit: kit).tune(&p)
         s = p
     }
 
@@ -161,8 +171,8 @@ struct Biped: Rigging {
         Cast.member(.original, stage: age, look: look).tune(&p)
         s = p
     }
-    private var leg: UV { UV(s.knee.y - s.hip.y + 0.006, s.heel.y - s.knee.y + 0.007) }
-    private var arm: UV { young ? UV(0.148, 0.149) : UV(0.166, 0.161) }
+    private var leg: UV { s.leg ?? UV(s.knee.y - s.hip.y + 0.006, s.heel.y - s.knee.y + 0.007) }
+    private var arm: UV { s.arm ?? (young ? UV(0.148, 0.149) : UV(0.166, 0.161)) }
     private var toe: Float { 1 - s.heel.y }
     func build(_ mesh: inout Skin) {
         if actor == .original {
@@ -314,7 +324,8 @@ struct Biped: Rigging {
         sk.set(.head, pivot, 0, pitch, turn: -d.yaw, tilt: swaying * 0.33)
         sk.length(.neck, neck, shoulders + UV(0, -0.031), 0, 0.119)
         sk.set(
-            .trunk, root, 0, bend + (isPlayer ? 0.183 - 0.144 * resting : 0), turn: chestTurn, tilt: 0.023 * d.wobble,
+            .trunk, root, 0, bend + (isPlayer ? s.chestLean.0 - s.chestLean.1 * resting : 0), turn: chestTurn,
+            tilt: 0.023 * d.wobble,
             span: 1 + 0.011 * d.breath)
         sk.set(.pelvis, root, 0, 0.31 * bend, turn: pelvisTurn, tilt: -swaying * 0.26 - pelvisList)
         sk.set(.gear, root, 0, -0.127 * moving * cos(d.phase) - 0.106 * wind, turn: -0.5 * sway, tilt: 0.095 * d.run)

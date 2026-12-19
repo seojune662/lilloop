@@ -5,7 +5,7 @@ import LoopCore
 /// open, and asks the server what came of them. It grants nothing itself;
 /// what it returns is the server's word, for the game to take.
 package actor Purchases {
-    package let site: StoreSite
+    package nonisolated let site: StoreSite
     private let client: StoreClient
     private let file: PurchaseFile
     private var front: (storefront: Storefront, read: Date)?

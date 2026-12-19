@@ -2,39 +2,26 @@ import SwiftUI
 import LoopCore
 import LoopArt
 
+/// 사용자 결정(2026-12-19 밤): 창 절반을 차지하던 큰 그림 칸은 별로였다. The
+/// character is a portrait beside its name, and the page is one column.
 struct Home: View {
     @Environment(Model.self) private var model
     var body: some View {
-        // The scene takes a fixed share so that both columns fit the
-        // smallest window; a stack would let the two minimums overflow.
-        GeometryReader { geo in
-            let scene = min(330, max(200, (geo.size.width - 20) * 0.44))
-            HStack(alignment: .top, spacing: 20) {
-                VStack(spacing: 10) {
-                    CompanionScene()
-                    ActionButtons()
-                    HStack {
-                        TrickMenu(actor: model.actor)
-                        if model.actor.playsBall { UniformButton(actor: model.actor) }
-                    }.controlSize(.small)
-                }
-                .frame(width: scene)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if model.showTip { BackgroundTip() }
-                        if Feature.journal { CompanionSummary() } else { CharacterTitle() }
-                        if model.actor == .original { LookCard() }
-                        DesktopCard()
-                        CollectionCard()
-                        if Feature.journal { HomeGoals() }
-                    }
-                    .padding(.trailing, 2)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxWidth: .infinity)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if model.showTip { BackgroundTip() }
+                HomeHeader()
+                if Feature.journal { CompanionSummary() }
+                if model.actor == .original { LookCard() }
+                DesktopCard()
+                CollectionCard()
+                if Feature.journal { HomeGoals() }
             }
+            .padding(20)
+            .frame(maxWidth: 700, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .padding(20)
+        .scrollBounceBehavior(.basedOnSize)
         .toolbar {
             if Feature.journal {
                 ToolbarItem(placement: .primaryAction) {
@@ -46,6 +33,71 @@ struct Home: View {
                 }
             }
         }
+    }
+}
+
+/// The character in a small studio, its name, and what can be done with it.
+private struct HomeHeader: View {
+    @Environment(Model.self) private var model
+    static let portrait: CGFloat = 144
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(spacing: 6) {
+                CompanionScene()
+                    .frame(width: Self.portrait, height: Self.portrait)
+                if model.prefs.showCompanion && model.space.draggable {
+                    Label(model.space.usesPlatforms ? "창 위로 끌어 놓기" : "끌어서 화면에 놓기", systemImage: "hand.draw")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .help(model.space.usesPlatforms ? "그림을 창이나 박스 위로 끌어 놓으세요." : "그림을 끌어 화면에 놓으세요.")
+                }
+            }
+            .frame(width: Self.portrait)
+            // Centred against the picture, not counting the hint under it.
+            VStack(alignment: .leading, spacing: 14) {
+                CharacterTitle()
+                if model.speaks, let reaction = model.reaction, !reaction.text.isEmpty {
+                    Text("“\(reaction.text)”").hint().lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HeaderActions()
+            }
+            .frame(maxWidth: .infinity, minHeight: Self.portrait, alignment: .leading)
+        }
+    }
+}
+
+/// The character's own actions and its tricks, in one row where they fit.
+private struct HeaderActions: View {
+    @Environment(Model.self) private var model
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                actions(icons: true)
+                extras
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) { actions(icons: true) }
+                HStack(spacing: 8) { extras }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) { actions(icons: false) }
+                HStack(spacing: 8) { extras }
+            }
+        }
+    }
+    private func actions(icons: Bool) -> some View {
+        ForEach(model.actions) { action in
+            Button {
+                model.perform(action)
+            } label: {
+                Label(action.title, systemImage: action.symbol).lineLimit(1).fixedSize()
+            }
+            .labelStyle(TitleWithIcon(icon: icons))
+        }
+    }
+    @ViewBuilder private var extras: some View {
+        TrickMenu(actor: model.actor)
+        if model.actor.playsBall { UniformButton(actor: model.actor).fixedSize() }
     }
 }
 
@@ -302,9 +354,10 @@ private struct CompanionScene: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
+            // A square portrait: the character fills most of it.
             let baby = model.stage == .baby && model.actor == .original
-            let creature = min(h * (baby ? 0.54 : 0.66), w * 0.84)
-            let floor = h * 0.9
+            let creature = min(h * (baby ? 0.74 : 0.84), w * 0.9)
+            let floor = h * 0.94
             let visitor = model.reaction?.visitor
             let center = visitor == nil ? w / 2 : w / 2 - creature * 0.24
             ZStack(alignment: .topLeading) {
@@ -339,27 +392,11 @@ private struct CompanionScene: View {
                 .help(
                     canMove
                         ? "클릭: \(model.actions.first?.title ?? "") · 드래그: 데스크톱에 놓기" : model.actions.first?.title ?? "")
-                if canMove {
-                    Label(model.space.usesPlatforms ? "창이나 박스 위로 끌어 놓기" : "드래그해서 화면에 놓기", systemImage: "hand.draw")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .position(x: w / 2, y: h - 15)
-                        .allowsHitTesting(false)
-                }
-                if model.speaks, let response = model.reaction, !response.text.isEmpty {
-                    Text(response.text)
-                        .font(.callout).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center).lineLimit(2)
-                        .frame(maxWidth: w - 36)
-                        .position(x: w / 2, y: max(30, floor - creature - 26))
-                        .allowsHitTesting(false)
-                }
             }
             .frame(width: w, height: h)
             .animation(reduced ? nil : .easeInOut(duration: 0.3), value: visitor?.id)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .frame(minHeight: 280)
         .task(id: reduced) {
             idleFrame = 0
             guard !reduced else { return }
@@ -424,14 +461,11 @@ private struct CompanionSummary: View {
     @Environment(Model.self) private var model
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(model.name).font(.title.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                    IconButton("pencil", "이름 변경") { model.sheet = .rename }
-                    Spacer(minLength: 4)
-                    StatusTag("\(model.stage.title) · \(model.person.clock.label(model.now))")
-                }
+            // The name is in the header above.
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(model.growth.character).hint().lineLimit(1)
+                Spacer(minLength: 4)
+                StatusTag("\(model.stage.title) · \(model.person.clock.label(model.now))")
             }
             VStack(spacing: 9) {
                 StatBar(title: "친밀도", value: model.growth.bond, tint: .pink)

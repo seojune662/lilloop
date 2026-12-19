@@ -196,6 +196,10 @@ struct Skin {
     var indices = [UInt32]()
     var volumes = [AirVolume]()
     var regions = [Region](repeating: Region(), count: Bone.allCases.count)
+    /// Only for a model bound whole (see SkinBinding.swift): what each of
+    /// its points follows, and how each bone sees it.
+    var influences = [Influence]()
+    var binds = [BindFrame](repeating: BindFrame(), count: Bone.allCases.count)
     let textile: Textiles
     init(_ textile: Textiles) { self.textile = textile }
     subscript(_ i: Int) -> Swatch { textile.swatches[i] }

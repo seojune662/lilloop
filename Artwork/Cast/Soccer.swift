@@ -34,6 +34,17 @@ struct SoccerCast: CastMember {
         default: colors.trim
         }
     }
+    /// The bands round the end of each sleeve, from the top.
+    private var cuffs: [Int] {
+        switch nation {
+        case .eng: [0x18243C, 0xFFFFFF, 0xCF2638]
+        case .fra: [0x193B83, 0xFFFFFF, 0xCF2638]
+        case .mex: kit.away ? [0x155441, 0xF1EFE6] : [0xF1EFE6, 0xB72B37, 0x155441]
+        case .ita: kit.away ? [0x315A83, 0xD5B46A] : [0x1765AC, 0xD5B46A]
+        case .ger: kit.away ? [0x65C8CB, colors.shirt] : [0x111820, 0xD63A35, 0xE2B849]
+        default: [collar, colors.shirt]
+        }
+    }
     private var edge: Int {
         switch nation {
         case .kor: kit.away ? 0x8F7DB5 : 0x8A1527
@@ -82,6 +93,8 @@ struct SoccerCast: CastMember {
         s.hip = xy(0.526, 0.500); s.knee = xy(0.526, 0.720); s.heel = xy(0.526, 0.934)
         s.floor = 0.986; s.large = 0.94; s.shoulderSpan = 0.095
         s.thigh = 0.051; s.ankle = 0.023; s.pace = 3.15; s.span = 1.13
+        // A whole model brings its own proportions (SoccerModel.swift).
+        SoccerModel.tune(&s)
     }
 
     /// A cool edge light keeps the outline of a dark kit, and a little more
@@ -96,9 +109,21 @@ struct SoccerCast: CastMember {
 
     func pages() -> [CGImage] {
         let shortsNumber = Self.luma(colors.shorts) > 0.45 ? 0x17232C : 0xF9FAF5
-        return [swatches.page(), clothPage(.body), numberPage(colors.ink), clothPage(.sleeve),
-                clothPage(.shorts), clothPage(.sock), numberPage(shortsNumber),
-                skinPage(face: true), skinPage(face: false), hairPage(), equipmentPage()].compactMap { $0 }
+        let pages = [swatches.page(), clothPage(.body), numberPage(colors.ink), clothPage(.sleeve),
+                     clothPage(.shorts), clothPage(.sock), numberPage(shortsNumber),
+                     skinPage(face: true), skinPage(face: false), hairPage(), equipmentPage()]
+        // The whole model's texture in this kit comes last (SoccerModel.swift).
+        guard SoccerModel.shared != nil else { return pages.compactMap { $0 } }
+        return (pages + [modelPage(pages)]).compactMap { $0 }
+    }
+
+    /// This kit painted on the whole model's texture, from the same pages
+    /// the kit made in code is drawn from.
+    private func modelPage(_ pages: [CGImage?]) -> CGImage? {
+        SoccerModel.page(SoccerModel.Kit(
+            body: pages[1], number: pages[2], sleeve: pages[3], shorts: pages[4], sock: pages[5],
+            shortsNumber: pages[6], collar: collar, cuffs: cuffs.count - (cuffs.count > 1 && cuffs.last == colors.shirt ? 1 : 0),
+            skin: kit.tone.rgb, shaved: kit.hair == .shaved, id: kit.appearanceID))
     }
 
     private static func luma(_ rgb: Int) -> Float {
@@ -179,15 +204,6 @@ struct SoccerCast: CastMember {
             }
             field(c, sleeve: area == .sleeve)
             if area == .sleeve {
-                let cuffs: [Int]
-                switch nation {
-                case .eng: cuffs = [0x18243C, 0xFFFFFF, 0xCF2638]
-                case .fra: cuffs = [0x193B83, 0xFFFFFF, 0xCF2638]
-                case .mex: cuffs = kit.away ? [0x155441, 0xF1EFE6] : [0xF1EFE6, 0xB72B37, 0x155441]
-                case .ita: cuffs = kit.away ? [0x315A83, 0xD5B46A] : [0x1765AC, 0xD5B46A]
-                case .ger: cuffs = kit.away ? [0x65C8CB, colors.shirt] : [0x111820, 0xD63A35, 0xE2B849]
-                default: cuffs = [collar, colors.shirt]
-                }
                 for (i, color) in cuffs.enumerated() { band(0.82 + CGFloat(i) * 0.048, 0.048, color) }
                 // A single inset shoulder panel is original tailoring rather
                 // than a reproduction of a manufacturer's trademark stripes.
@@ -584,6 +600,23 @@ struct SoccerCast: CastMember {
     func build(_ mesh: inout Skin, paint: Int) {
         // Also works when routed through a rig which already built a study.
         if !mesh.indices.isEmpty { mesh.remove(Set(Bone.allCases)) }
+        if let model = SoccerModel.styled(kit.hair) {
+            // One whole model on the rig in place of everything below; the
+            // ball stays ours.
+            ball(&mesh, paint)
+            if kit.hair == .tied, let tie = SoccerModel.tie {
+                // Our knot and tail over the model's hair, as the head is.
+                let hair = Paint(paint + 9, 0.5, 0.5, gloss: 0.10).finished(.hair)
+                self.tie(&mesh, paint, hair: hair, bun: tie.bun, band: tie.band, size: Self.headScale)
+            }
+            AthleteTailoring.compact(&mesh)
+            let rests = Biped(.soccer).pose(LiveMotion(), view: .wall).rests
+            if let place = SoccerModel.place(model, rests: rests) {
+                mesh.bind(model, page: mesh.textile.swatches.count - 1, follow: SoccerModel.follow(model), place: place,
+                          finish: SoccerModel.finish(kit.hair))
+            }
+            return
+        }
         head(&mesh, paint)
         shirt(&mesh, paint)
         for near in [true, false] { limbs(&mesh, paint, near: near) }
@@ -812,27 +845,34 @@ struct SoccerCast: CastMember {
             }
         }
         if kit.hair == .tied {
-            mesh.ball(.head, hair, at: V(-0.031, 0.108, 0), radii: V(0.020, 0.022, 0.019), patch: UV(0.35, 0.45), rings: 24, sides: 28)
-            mesh.ball(.head, ink(.trim, p), at: V(-0.048, 0.104, 0), radii: V(0.003, 0.013, 0.013), rings: 12, sides: 18)
-            // Loosely gathered locks follow the existing swaying tail joint.
-            func flow(_ t: Float, angle: Float, scale: Float) -> V {
-                let arc = sin(.pi * t)
-                let wave = 1 + 0.07 * sin(9 * angle + 5 * t) + 0.053 * cos(15 * angle - 7 * t)
-                let r: Float = scale * (0.008 + 0.009 * arc) * (1 - 0.67 * pow(t, 2)) * wave
-                let x: Float = -0.026 * t - 0.019 * arc + 0.005 * sin(.pi * 2 * t)
-                return V(x + r * cos(angle), -0.077 * t + 0.011 * arc, 0.005 * arc + r * sin(angle))
-            }
-            for lock in 0...17 {
-                let a = Float(lock) * 2 * Float.pi / 17
-                let end = lock == 0 ? 0.93 : 0.88 + 0.12 * Self.noise(lock, 159, salt: 87)
-                let thick: Float = lock == 0 ? 1 : 0.16 + 0.09 * sin(a * 4)
-                surface(&mesh, Part.tail, hair, rows: lock == 0 ? 28 : 14, sides: lock == 0 ? 40 : 6,
-                        uv: { v, u in UV(u, 0.15 + v * 0.80) }) { v, u in
-                    let t = v * end
-                    let off = lock == 0 ? V.zero : flow(t, angle: a + 0.56 * t, scale: 0.97) - flow(t, angle: 0, scale: 0)
-                    let taper = 1 - ease((v - 0.74) / 0.26)
-                    return flow(t, angle: u * 2 * .pi, scale: thick * taper) + off
-                }
+            tie(&mesh, p, hair: hair, bun: V(-0.031, 0.108, 0), band: V(-0.048, 0.104, 0), size: V(1, 1, 1))
+        }
+    }
+
+    /// Hair gathered into a knot at `bun` with a band round it at `band`,
+    /// both on the head, and loose locks hanging from the swaying tail
+    /// joint. `size` scales the knot and band as the head is scaled after.
+    private func tie(_ mesh: inout Skin, _ p: Int, hair: Paint, bun: V, band: V, size: V) {
+        mesh.ball(.head, hair, at: bun, radii: V(0.020, 0.022, 0.019) * size, patch: UV(0.35, 0.45), rings: 24, sides: 28)
+        mesh.ball(.head, ink(.trim, p), at: band, radii: V(0.003, 0.013, 0.013) * size, rings: 12, sides: 18)
+        // Loosely gathered locks follow the existing swaying tail joint.
+        func flow(_ t: Float, angle: Float, scale: Float) -> V {
+            let arc = sin(.pi * t)
+            let wave = 1 + 0.07 * sin(9 * angle + 5 * t) + 0.053 * cos(15 * angle - 7 * t)
+            let r: Float = scale * (0.008 + 0.009 * arc) * (1 - 0.67 * pow(t, 2)) * wave
+            let x: Float = -0.026 * t - 0.019 * arc + 0.005 * sin(.pi * 2 * t)
+            return V(x + r * cos(angle), -0.077 * t + 0.011 * arc, 0.005 * arc + r * sin(angle))
+        }
+        for lock in 0...17 {
+            let a = Float(lock) * 2 * Float.pi / 17
+            let end = lock == 0 ? 0.93 : 0.88 + 0.12 * Self.noise(lock, 159, salt: 87)
+            let thick: Float = lock == 0 ? 1 : 0.16 + 0.09 * sin(a * 4)
+            surface(&mesh, Part.tail, hair, rows: lock == 0 ? 28 : 14, sides: lock == 0 ? 40 : 6,
+                    uv: { v, u in UV(u, 0.15 + v * 0.80) }) { v, u in
+                let t = v * end
+                let off = lock == 0 ? V.zero : flow(t, angle: a + 0.56 * t, scale: 0.97) - flow(t, angle: 0, scale: 0)
+                let taper = 1 - ease((v - 0.74) / 0.26)
+                return flow(t, angle: u * 2 * .pi, scale: thick * taper) + off
             }
         }
     }
@@ -1846,7 +1886,7 @@ struct SoccerCast: CastMember {
         if lid > 0.005 { sk.attach(Part.lids, to: .head, at: V(0, 0.071, 0) * Self.headScale, scale: V(1, lid, 1)) }
         else { sk.hide(Part.lids, at: sk.origin(.head)) }
         if kit.hair == .tied {
-            sk.attach(Part.tail, to: .head, at: V(-0.047, 0.103, 0) * Self.headScale,
+            sk.attach(Part.tail, to: .head, at: SoccerModel.tie?.root ?? V(-0.047, 0.103, 0) * Self.headScale,
                       rot: rz(0.13 * sin(t * 3.1) + 0.15 * moving * cos(phase)))
         }
         fingers(&sk, near: true, curl: curl); fingers(&sk, near: false, curl: curl)

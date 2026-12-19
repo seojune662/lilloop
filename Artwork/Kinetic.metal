@@ -9,6 +9,65 @@ struct SurfacePoint {
 struct Joint {
     float4 x, y, z, origin;
 };
+// A model made elsewhere and bound whole (SkinBinding.swift): each of its
+// points follows up to four bones. Its `point.w` is this plus the index
+// of its influence; every other point carries its one bone there.
+constant float boundModel = 1000.0f;
+struct Influence {
+    uint4 bones;
+    float4 weights;
+};
+// How a bone sees the bound model: rows into its own axes, the shift in w.
+struct BindFrame {
+    float4 x, y, z;
+};
+struct Placed {
+    float3 p;
+    float3 normal;  // in the scene, not yet of unit length
+    float3 local;   // in the main bone's own axes
+    uint bone;      // the main bone
+    float gain;
+};
+Placed place(SurfacePoint v, constant Joint *joints, const device Influence *influences,
+             const device BindFrame *binds) {
+    Placed out;
+    if (v.point.w < boundModel) {
+        uint b = uint(v.point.w);
+        Joint bone = joints[b];
+        float3x3 basis = float3x3(bone.x.xyz, bone.y.xyz, bone.z.xyz);
+        // The inverse transpose of an orthogonal frame with per-axis scale.
+        float3 len2 = float3(dot(basis[0], basis[0]), dot(basis[1], basis[1]), dot(basis[2], basis[2]));
+        out.p = bone.origin.xyz + basis * v.point.xyz;
+        out.normal = basis * (v.normal.xyz / max(float3(1e-12f), len2));
+        out.local = v.point.xyz;
+        out.bone = b;
+        out.gain = bone.origin.w;
+        return out;
+    }
+    Influence f = influences[uint(v.point.w - boundModel)];
+    out.p = float3(0.0f);
+    out.normal = float3(0.0f);
+    out.local = float3(0.0f);
+    out.gain = 0.0f;
+    out.bone = f.bones.x;
+    for (int k = 0; k < 4; k++) {
+        float w = f.weights[k];
+        if (w <= 0.0f) continue;
+        BindFrame m = binds[f.bones[k]];
+        float3 q = v.point.xyz, n = v.normal.xyz;
+        float3 local = float3(dot(m.x.xyz, q) + m.x.w, dot(m.y.xyz, q) + m.y.w, dot(m.z.xyz, q) + m.z.w);
+        float3 lengths = max(float3(1e-12f), float3(dot(m.x.xyz, m.x.xyz), dot(m.y.xyz, m.y.xyz), dot(m.z.xyz, m.z.xyz)));
+        float3 facing = float3(dot(m.x.xyz, n), dot(m.y.xyz, n), dot(m.z.xyz, n)) / lengths;
+        Joint bone = joints[f.bones[k]];
+        float3x3 basis = float3x3(bone.x.xyz, bone.y.xyz, bone.z.xyz);
+        float3 len2 = float3(dot(basis[0], basis[0]), dot(basis[1], basis[1]), dot(basis[2], basis[2]));
+        out.p += w * (bone.origin.xyz + basis * local);
+        out.normal += w * (basis * (facing / max(float3(1e-12f), len2)));
+        out.gain += w * bone.origin.w;
+        if (k == 0) out.local = local;
+    }
+    return out;
+}
 // A directional softbox over the left shoulder of the viewer. Keep its
 // texel grid fixed in scene space as the pose changes. Texture y points
 // down, while clip and character y point up.
@@ -37,10 +96,10 @@ float3 fromCamera(float3 p) {
 }
 vertex Occluder lightVertex(uint id [[vertex_id]],
     const device SurfacePoint *mesh [[buffer(0)]], constant Joint *joints [[buffer(1)]],
-    constant uint &camera [[buffer(2)]]) {
+    constant uint &camera [[buffer(2)]], const device Influence *influences [[buffer(5)]],
+    const device BindFrame *binds [[buffer(6)]]) {
     SurfacePoint v = mesh[id];
-    Joint bone = joints[uint(v.point.w)];
-    float3 p = bone.origin.xyz + float3x3(bone.x.xyz, bone.y.xyz, bone.z.xyz) * v.point.xyz;
+    float3 p = place(v, joints, influences, binds).p;
     return {float4(camera ? fromCamera(p) : fromLight(p), 1.0f), v.uv.xy, v.uv.w};
 }
 fragment void lightFragment(Occluder in [[stage_in]], texture2d<float> textile [[texture(0)]]) {
@@ -122,17 +181,18 @@ struct Fragment {
 };
 vertex Fragment jointVertex(uint id [[vertex_id]],
     const device SurfacePoint *mesh [[buffer(0)]], constant Joint *joints [[buffer(1)]],
-    constant float4 &lens [[buffer(2)]], constant Projection *finish [[buffer(3)]]) {
+    constant float4 &lens [[buffer(2)]], constant Projection *finish [[buffer(3)]],
+    const device Influence *influences [[buffer(5)]], const device BindFrame *binds [[buffer(6)]]) {
     SurfacePoint v = mesh[id];
-    Joint bone = joints[uint(v.point.w)];
-    float3x3 basis = float3x3(bone.x.xyz,bone.y.xyz,bone.z.xyz);
-    float3 p = bone.origin.xyz + basis * v.point.xyz;
+    Placed placed = place(v, joints, influences, binds);
+    Joint bone = joints[placed.bone];
+    float3 p = placed.p;
     Fragment out;
     out.clip = float4((p.xy - lens.xy) * lens.zw,0.5 - p.z * 0.32,1);
     out.uv = v.uv;
     out.location = p;
-    out.local = v.point.xyz;
-    Projection f = finish[uint(v.point.w)];
+    out.local = placed.local;
+    Projection f = finish[placed.bone];
     if (v.uv.z == -10.0f) {
         f.placement = float4(11.0f, 7.6f, 1.0f, -0.30f);
         f.fabric = float4(9.0f, 1.0f, -4.0f, 0.0f);
@@ -147,11 +207,10 @@ vertex Fragment jointVertex(uint id [[vertex_id]],
     b *= b;
     out.blend = b / max(1e-7f, b.x + b.y + b.z);
     out.layer = uint(f.fabric.x);
-    out.fiber = f.fabric.y * smoothstep(0.0f, 0.008f, a.y - f.fabric.z);
-    // The inverse transpose of an orthogonal frame with per-axis scale.
-    float3 len2 = float3(dot(basis[0], basis[0]), dot(basis[1], basis[1]), dot(basis[2], basis[2]));
-    out.normal = normalize(basis * (v.normal.xyz / max(float3(1e-12f), len2)));
-    out.gain = v.normal.w * bone.origin.w;
+    // A bound model's own texture already has its weave.
+    out.fiber = v.point.w >= boundModel ? 0.0f : f.fabric.y * smoothstep(0.0f, 0.008f, a.y - f.fabric.z);
+    out.normal = normalize(placed.normal);
+    out.gain = v.normal.w * placed.gain;
     // The second photograph is a projection onto the forward-facing
     // surface. Stop it at the temples, even when looking straight ahead.
     float direction = normalize(bone.x.xyz).z;
@@ -230,7 +289,11 @@ fragment half4 jointFragment(Fragment in [[stage_in]], texture2d<float> textile 
         float4 face = textile.sample(linearMap,in.uv.zw);
         color = mix(color,face.rgb/max(0.07f,face.a),in.front*smoothstep(0.4f,0.88f,face.a));
     }
-    float3 normal = facingNormal(normalize(in.normal), in.location);
+    // A bound model (SkinBinding.swift: uv.z is -0.25) is one closed
+    // surface whose normals were smoothed when it was prepared: its fur
+    // stands out of it in thin spikes, lit as the coat under them.
+    const bool boundModel = in.uv.z == -0.25f;
+    float3 normal = boundModel ? normalize(in.normal) : facingNormal(normalize(in.normal), in.location);
     const bool painted = in.uv.z < -0.5f && in.uv.w >= 0.0f;
     float emission = painted ? saturate(in.uv.w - 2.0f) : 0.0f;
     float gloss = painted && in.uv.w < 2.0f ? saturate(in.uv.w) : 0.0f;
@@ -337,6 +400,27 @@ fragment half4 jointFragment(Fragment in [[stage_in]], texture2d<float> textile 
             }
         }
         radiance = mix(radiance, baseColor * baseColor, emission);
+    }
+    if (boundModel) {
+        // A bound model keeps its gloss in the texture's alpha: 1 is matt,
+        // 0.5 the wettest (TabbyModel: the eyes, the nose). A small sharp
+        // highlight and the room in it, as on an eye.
+        float shine = saturate((1.0f - base.a) * 2.0f);
+        if (shine > 0.02f) {
+            float3 halfVector = normalize(keyDirection + float3(0,0,1));
+            float ndh = saturate(dot(normal, halfVector));
+            float rough = mix(0.4f, 0.05f, shine);
+            float a2 = rough * rough;
+            float den = ndh * ndh * (a2 - 1.0f) + 1.0f;
+            float lobe = a2 / max(0.001f, den * den);
+            float specular = 0.09f * shine * lobe * top * (1.0f - shadowing);
+            float3 re = reflect(float3(0, 0, -1), normal);
+            float strip = smoothstep(0.86f, 0.99f, dot(re, float3(0.870f, 0.33f, 0.369f)));
+            float3 surroundings = roomLight(room, re, 2.6f);
+            float visible = (1.0f - 0.6f * shadowing) * floorShade;
+            radiance += specular * float3(1.0f, 0.968f, 0.925f)
+                + shine * shine * (0.16f * strip + 0.012f * surroundings) * visible;
+        }
     }
     float fur = in.layer >= 4 && in.layer <= 8 ? fiber : 0.0f;
     float grazing = edge * edge * (0.14f + 0.86f * sky);

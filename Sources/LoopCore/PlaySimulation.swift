@@ -83,8 +83,21 @@ package struct PlaySimulation: Sendable {
     private var linesLeft = 0
     private var nextLine = 0.0
     private var lineSide: CGFloat = 1
-    /// A somersault on the way down: when it started and how long it takes.
-    private var flip: (start: Double, duration: Double)?
+    /// A somersault on the way down: when it started, how long it takes,
+    /// and which way round (2π forward, -2π backward).
+    private var flip: (start: Double, duration: Double, spin: CGFloat)?
+    /// A way off the top of a divider, chosen as the hands get there and
+    /// taken once the body has gathered for it. Nil: slide back down.
+    private var exit: PoleDismount?
+    /// On a slide down a tall line, the height at which to kick off it.
+    private var kickAt: CGFloat?
+    /// The way off a divider now being flown. See PoleDismount.swift.
+    private var leaving: PoleDismount?
+    /// Dividers taken in a row by leaping from one to the next.
+    private var chained = 0
+    package private(set) var dismounts = 0
+    /// The last way off a divider, and where the feet were as it began.
+    private(set) var lastWayOff: (move: PoleDismount.Move, from: CGPoint, to: CGPoint)?
     /// The next landing is taken braced, and when the last one was.
     private var heroLanding = false
     private var braced: Double?
@@ -102,7 +115,9 @@ package struct PlaySimulation: Sendable {
     }
     private var following: Bool { keen && !occupied && time >= manualTurnUntil }
     package var trickTitle: String? {
+        if let exit, ride != nil { return exit.gatherTitle }
         if let ride { return ride.descending ? "폴을 타고 내려오는 중" : "폴을 잡고 올라가는 중" }
+        if let leaving, support == nil { return leaving.flightTitle }
         if let swing { return swing.bitten ? "줄에 매달려 건너는 중" : "줄을 던져 거는 중" }
         if let flight {
             switch flight.phase {
@@ -113,7 +128,9 @@ package struct PlaySimulation: Sendable {
             case .descend: return "착지 지점으로 내려가는 중"
             }
         }
-        if support == nil, let flip, time >= flip.start { return "공중제비를 도는 중" }
+        if support == nil, let flip, time >= flip.start {
+            return flip.spin < 0 ? "벽을 차고 뒤로 공중제비를 도는 중" : "공중제비를 도는 중"
+        }
         if support == nil && linesLeft > 0 { return "다음 줄을 걸 곳을 찾는 중" }
         if let braced, time - braced < 0.95 { return "한 손을 짚고 착지하는 중" }
         if actor == .jet && intent == .fly { return "추진기로 날아가는 중" }
@@ -365,6 +382,7 @@ package struct PlaySimulation: Sendable {
     private mutating func detach() {
         ride = nil; swing = nil; flight = nil
         linesLeft = 0; flip = nil; heroLanding = false
+        exit = nil; kickAt = nil; leaving = nil
         releases += 1
         aimSpeed = .zero; lastAimChange = -100
         if support != nil {
@@ -402,6 +420,7 @@ package struct PlaySimulation: Sendable {
         arrivals += 1
         mind.landed(at: foot, on: edge, time: time, scale: h)
         aim = nil; intent = .balance
+        leaving = nil; chained = 0
         settle = min(0.35, 0.09 + force * 0.018)
         let curious = ability.actor.isCat && edge.width < h && mind.next() > 0.42
         nextChoice = time + settle + mind.next() * (isPursuing ? 0.16 : curious ? 1.45 : 0.42)
@@ -639,6 +658,7 @@ package struct PlaySimulation: Sendable {
         }
         let up = max(-0.12 * h, min(ability.climb * h, velocity.y))
         velocity = CGPoint(x: 0, y: up)
+        leaving = nil; flip = nil
         support = nil; attached = true; attachedAt = time; catches += 1
         loading = 0; skip = nil; aim = plan; intent = plan.intent
         motor.face = plan.side
@@ -777,7 +797,11 @@ package struct PlaySimulation: Sendable {
                     && (request?.at.map { p in abs(p.x - line.x) <= 18 } ?? true)
             }), catchPole(line, side: foot.x < line.x ? 1 : -1) { return }
         }
-        if !flying, let hit = sideHit(from: before, to: foot, lipWithin: (ability.reach + 0.05) * h),
+        if let move = leaving, move.move == .transfer, takeNextLine(move) { return }
+        // Half way round a somersault the hands are on the shins, not
+        // reaching for the lip of a box.
+        let turning = flip.map { time >= $0.start && time < $0.start + $0.duration } ?? false
+        if !flying, !turning, let hit = sideHit(from: before, to: foot, lipWithin: (ability.reach + 0.05) * h),
             !clears(hit.edge.y - foot.y)
         {
             foot.x = hit.x
@@ -858,6 +882,9 @@ package struct PlaySimulation: Sendable {
         }
         if let ball = looseBall {
             motor.aim = atan2(ball.center.y - foot.y - height * 0.68, max(0.24 * h, abs(ball.center.x - foot.x)))
+        } else if let exit, ride != nil {
+            // Gathered at the top, the eyes are on where it is going.
+            motor.aim = atan2(exit.end.y - foot.y - 0.16 * h, max(0.27 * h, abs(exit.end.x - foot.x)))
         } else if let ride {
             motor.aim = ride.descending ? -0.74 : 0.79
         }
@@ -973,7 +1000,9 @@ extension PlaySimulation {
         let descending = foot.y > bottom + (top - bottom) * 0.58
         let y = max(bottom, min(top, foot.y))
         ride = PoleRide(line: line, side: side, bottom: bottom, top: top, descending: descending, origin: y)
+        exit = nil; leaving = nil; flip = nil
         foot.y = y
+        if let trip = ride, descending { planKick(trip, chance: actor.flipsOffWalls ? 0.5 : 0.3) } else { kickAt = nil }
         rides += 1
         attached = true
         attachedAt = time
@@ -1333,17 +1362,33 @@ extension PlaySimulation {
         if trip.pause > 0 {
             trip.pause -= dt
             velocity.y = 0
+            // Gathering for a way off: the knees come up against the wall.
+            if exit != nil { loading = min(0.06, loading + Double(dt) * 0.17) }
+        } else if let exit {
+            ride = trip
+            takeExit(exit)
+            return
         } else if !trip.descending, foot.y == trip.origin, motor.pose.grip < 0.62 {
             // Let the first hold take the load before pulling upwards.
             velocity.y = 0
         } else if trip.descending {
             let speed: CGFloat = actor == .firefighter ? 2.9 : actor.isCat ? 1.28 : 1.83
-            velocity.y = approach(velocity.y, -speed * h * slow, by: dt * 6.2 * h)
+            // Squeeze to a stop just above the height chosen for a kick.
+            let braking = kickAt.map { foot.y - $0 < 0.3 * h } ?? false
+            velocity.y = approach(velocity.y, braking ? 0 : -speed * h * slow, by: dt * (braking ? 9 : 6.2) * h)
             foot.y = max(trip.bottom, foot.y + dt * velocity.y)
+            if braking, velocity.y > -0.12 * h, foot.y > trip.bottom {
+                kickAt = nil
+                ride = trip
+                if let move = pickExit(trip, top: false) {
+                    takeExit(move)
+                    return
+                }
+            }
             if foot.y <= trip.bottom {
                 ride = nil; attached = false
                 gripTarget = nil; otherTarget = nil
-                skip = nil
+                skip = nil; kickAt = nil
                 nextTrick = max(nextTrick, time + 9)
                 if foot.y <= world.ground.y + 0.01 {
                     landed(on: world.ground, at: foot.x)
@@ -1358,14 +1403,122 @@ extension PlaySimulation {
             velocity.y = approach(velocity.y, ability.climb * slow * drive * h, by: 8 * h * dt)
             foot.y = min(trip.top, foot.y + velocity.y * dt)
             if foot.y >= trip.top {
-                trip.descending = true
                 trip.pause = PoleRide.turnaround
+                exit = chooseExit(trip)
+                trip.descending = exit == nil
             }
         }
         velocity.x = (foot.x - old.x) / dt
         gripTarget = trip.hold(0, height: h, reach: poleReach, foot: foot)
         otherTarget = trip.hold(0.5, height: h, reach: poleReach, foot: foot)
         ride = trip
+    }
+
+    // MARK: Ways off a divider
+
+    /// At the top of a divider: slide back down, or go on somewhere else.
+    /// On a tall line the slide may end in a kick off it part way down.
+    private mutating func chooseExit(_ trip: PoleRide) -> PoleDismount? {
+        guard !tired, energy > 0.3 else { return nil }
+        let flips = actor.flipsOffWalls
+        if mind.next() < (flips ? 0.8 : 0.62), let move = pickExit(trip, top: true) { return move }
+        planKick(trip, chance: flips ? 0.6 : 0.4)
+        return nil
+    }
+
+    private mutating func planKick(_ trip: PoleRide, chance: CGFloat) {
+        kickAt = nil
+        guard !tired, energy > 0.3, mind.next() < chance else { return }
+        let k = max(trip.bottom + 0.3 * h, world.ground.y + (1.2 + 0.8 * mind.next()) * h)
+        if k < foot.y - 0.6 * h { kickAt = k }
+    }
+
+    /// Somewhere new is worth more than the floor; the pointer, if it is
+    /// out, draws the choice its way.
+    private mutating func pickExit(_ trip: PoleRide, top: Bool) -> PoleDismount? {
+        var options = PoleDismount.options(
+            from: foot, ride: trip, in: world, body: ability, height: height, reach: poleReach,
+            flips: actor.flipsOffWalls, top: top)
+        if chained >= 2 { options.removeAll { $0.move == .transfer } }
+        var best: (CGFloat, PoleDismount)?
+        for move in options {
+            var score = move.score + 1.4 * mind.next()
+            if let lure { score += 1.5 * max(0, 1 - move.end.distance(to: lure) / (4 * h)) }
+            if score > (best?.0 ?? -.infinity) { best = (score, move) }
+        }
+        return best?.1
+    }
+
+    /// Off the divider the chosen way, planned again from where the body
+    /// is now, as the window may have moved while it gathered. If that
+    /// way has closed it slides down after all.
+    private mutating func takeExit(_ planned: PoleDismount) {
+        exit = nil
+        guard let trip = ride else { return }
+        let fresh = PoleDismount.options(
+            from: foot, ride: trip, in: world, body: ability, height: height, reach: poleReach,
+            flips: actor.flipsOffWalls, top: !trip.descending)
+        guard let move = fresh.first(where: { $0.same(as: planned, scale: h) }) else {
+            loading = 0
+            ride?.descending = true
+            ride?.pause = PoleRide.turnaround
+            return
+        }
+        ride = nil; attached = false
+        gripTarget = nil; otherTarget = nil
+        loading = 0; skip = nil; followGoal = nil; followVelocity = .zero; kickAt = nil
+        dismounts += 1
+        lastWayOff = (move.move, foot, move.end)
+        nextTrick = max(nextTrick, time + 9)
+        energy = max(0, energy - 0.05)
+        if move.move == .mantle, let edge = move.edge {
+            // The hands go from the end of the line onto the edge, and the
+            // arms take the body up and over as on the side of a box.
+            beginClimb(
+                Aim(
+                    edge: edge, end: move.end, launchX: foot.x, lip: trip.line.x, side: trip.side, lift: 0,
+                    pace: ability.run, intent: .vault))
+            leaving = move
+            return
+        }
+        motor.face = move.face
+        velocity = move.velocity
+        liftOff = time
+        intent = .jump
+        leaving = move
+        aim = move.edge.map {
+            Aim(
+                edge: $0, end: move.end, launchX: foot.x, side: move.end.x > foot.x ? 1 : -1, lift: 0,
+                pace: ability.run, intent: .jump)
+        }
+        if move.move == .backTuck {
+            // Over at once, and open again well before the feet come down.
+            let turn = min(0.72, max(0.4, move.flight - 0.16))
+            flip = (time + 0.04, Double(turn), -2 * .pi)
+            heroLanding = actor == .silk
+        }
+    }
+
+    /// On a leap between dividers: both hands onto the next one as the
+    /// body reaches it. If it has gone, the body falls like any other.
+    private mutating func takeNextLine(_ move: PoleDismount) -> Bool {
+        guard let wanted = move.line, let line = wanted.match(in: world, at: nil) else {
+            leaving = nil
+            return false
+        }
+        let side = move.face
+        let x = line.x - side * 0.245 * h
+        guard (foot.x - x) * side >= -0.04 * h else {
+            if velocity.y < 0, foot.y < move.end.y - 0.5 * h { leaving = nil }
+            return false
+        }
+        leaving = nil
+        guard let (bottom, top) = PoleRide.limits(line, in: world, reach: poleReach),
+            foot.y >= bottom - 0.3 * h, foot.y <= top + 0.3 * h, catchPole(line, side: side)
+        else { return false }
+        chained += 1
+        motor.balance(0.7 * side)
+        return true
     }
 
     private mutating func swingStep(_ dt: CGFloat) {
@@ -1456,7 +1609,7 @@ extension PlaySimulation {
         // Start late on a long drop, so the turn ends just before the feet land.
         guard t >= 0.42 else { return }
         let turn = min(0.78, 0.82 * t)
-        flip = (time + Double(max(0, t - turn - 0.08)), Double(turn))
+        flip = (time + Double(max(0, t - turn - 0.08)), Double(turn), 2 * .pi)
     }
 
     private mutating func flightStep(_ dt: CGFloat) {
@@ -1511,7 +1664,7 @@ extension PlaySimulation {
         motor.pose.palmThrust += (palms - motor.pose.palmThrust) * (1 - exp(-12 * dt))
         if let turn = flip {
             let u = max(0, min(1, (time - turn.start) / turn.duration))
-            motor.pose.tumble = 2 * .pi * CGFloat(u * u * (3 - 2 * u))
+            motor.pose.tumble = turn.spin * CGFloat(u * u * (3 - 2 * u))
             if u >= 1 || support != nil { flip = nil; motor.pose.tumble = 0 }
         } else {
             motor.pose.tumble = 0

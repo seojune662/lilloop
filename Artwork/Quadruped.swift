@@ -13,6 +13,24 @@ struct Quadruped: Rigging {
         var paws: (UV, UV)
         var thickness: Float
         var step, speed: Float
+        /// Where the tail leaves the rump, if not where the photograph has
+        /// it, and how long it is against the photographed one. The coat
+        /// is still read off the photographed tail.
+        var tailRoot: UV? = nil
+        var tailGrowth: Float = 1
+        /// A whole model's own legs, where one is bound to the rig
+        /// (Cast/TabbyModel.swift): each leg's three lengths, how far out
+        /// from the midline each pair stands, and the rest angle of each
+        /// leg's last part from straight down. The rig's own otherwise.
+        var fore: V? = nil, hind: V? = nil
+        var spread: UV? = nil, ankles: UV? = nil
+        /// How high a sitting animal's hip joint stays over the floor: the
+        /// depth of its rump under the joint.
+        var seat: Float? = nil
+        /// How far a hind paw trails behind its hock through the swing, in
+        /// radians at the top of the lift: a real cat carries the paw low
+        /// with the toes back, so the hock stays low and the knee open.
+        var pawTrail: Float = 0
         var units: UV { UV(aspect, -1) * size }
         var pivot: UV { (hip + shoulder) * 0.5 }
         var tailLength: Float {
@@ -122,6 +140,9 @@ struct Quadruped: Rigging {
             a.speed = 2.54
         default: break
         }
+        // A cat steps short and often: about one and a quarter leg lengths a
+        // stride at a walk, not two (PlayPlanner's Ability.stride agrees).
+        if actor.isCat { a.step = 0.86 }
         Cast.member(actor, stage: .adult, look: .first).tune(&a)
         self.s = a
     }
@@ -139,7 +160,10 @@ struct Quadruped: Rigging {
     }
     private var ears: Pinna? {
         switch actor {
-        case .tabby: Pinna(0.084, 0.866, 0.945, 0.16, 0.065, 0.031, 0.283)
+        // The tabby's ears stand where its photographs have them: on the
+        // top corners of its own head (Cast/TabbyHead.swift), well apart,
+        // grown with it about the joint with the neck (TabbyHead.grow).
+        case .tabby: Pinna(0.084, 0.8113, 0.8903, 0.1026, 0.1008, 0.031, 0.2)
         case .tuxedo: Pinna(0.091, 0.849, 0.931, 0.151, 0.058, 0.033, 0.25)
         case .siamese: Pinna(0.107, 0.844, 0.938, 0.173, 0.057, 0.031, 0.331)
         case .fox: Pinna(0.105, 0.83, 0.923, 0.176, 0.061, 0.034, 0.26)
@@ -150,6 +174,9 @@ struct Quadruped: Rigging {
         }
     }
     private var footHeight: Float { min(0.057, 0.034 * s.thickness) }
+    /// How far a cat at ease carries its tail up from the line it was
+    /// photographed (or made) with.
+    static let catTailLift: Float = 0.73
     /// The trunk is one skin over a row of vertebrae. A quadruped wears no
     /// cloth, so the cloth bands carry its back.
     private static let rings = 73
@@ -196,7 +223,7 @@ struct Quadruped: Rigging {
             return p
         }
     }
-    private var segment: Float { s.tailLength / Float(Bone.tail.count) }
+    private var segment: Float { s.tailLength * s.tailGrowth / Float(Bone.tail.count) }
     private func fur(at fraction: Float) -> UV {
         var remaining = s.tailLength * fraction
         for (a, b) in zip(s.tail, s.tail.dropFirst()) {
@@ -207,6 +234,7 @@ struct Quadruped: Rigging {
         return s.tail.last ?? .zero
     }
     private func lengths(_ front: Bool) -> V {
+        if let made = front ? s.fore : s.hind { return made }
         let reach = s.size * (1 - (front ? s.shoulder.y : s.hip.y)) - footHeight
         return front ? V(0.47, 0.441, 0.117) * reach : V(0.487, 0.448, 0.231) * reach
     }
@@ -300,7 +328,9 @@ struct Quadruped: Rigging {
         let stride = s.step * (0.69 + 0.31 * d.run)
         let drive = d.pace * (1 - d.air) * (1 - d.grip)
         let gallop = actor == .rabbit ? Float(1) : ease((d.run - 0.41) / 0.58)
-        let bob = 0.024 * drive * (0.5 - 0.5 * cos(2 * d.phase)) + gallop * drive * 0.016 * sin(d.phase)
+        // A walking cat glides: its back hardly rises and falls.
+        let lift: Float = actor.isCat ? mixf(0.011, 0.024, gallop) : 0.024
+        let bob = lift * drive * (0.5 - 0.5 * cos(2 * d.phase)) + gallop * drive * 0.016 * sin(d.phase)
         let pull = d.grip * ease((d.hand.y - 0.239) / 0.501)
         let press = d.grip * ease((0.654 - d.hand.y) / 0.315) * ease(d.hand.y / 0.317)
         let sit = d.sit
@@ -313,7 +343,7 @@ struct Quadruped: Rigging {
         // Pitch the back around the loaded front legs. A corgi and a
         // long-legged cat lower their haunches by different amounts.
         let spine = (s.shoulder - s.hip) * s.units
-        let drop = max(0, s.size * (1 - s.hip.y) - 0.024 - 0.132 * sqrt(s.thickness))
+        let drop = max(0, s.size * (1 - s.hip.y) - (s.seat ?? 0.024 + 0.132 * sqrt(s.thickness)))
         let slope = asin(min(0.76, drop / simd_length(spine)))
         let pitch = sit * slope - 0.193 * bow
         // A gallop rocks the whole back: the forehand rises as the front
@@ -332,7 +362,8 @@ struct Quadruped: Rigging {
         let arch = Spine(half: 0.5 * (s.shoulder.x - s.hip.x) * s.units.x, bend: fold)
         let sag = arch.point(arch.half).y
         let rootHeight =
-            s.size * (1 - s.pivot.y) - 0.025 - drive * mixf(0.052, 0.038, gallop) + bob - d.load * 0.131
+            s.size * (1 - s.pivot.y) - 0.025 - drive * mixf(actor.isCat ? 0.02 : 0.052, 0.038, gallop) + bob
+            - d.load * 0.131
             + d.breath * 0.005
         let weight = UV(0.052 * sit + 0.043 * d.touch, -0.5 * drop * sit - 0.035 * bow)
         let root =
@@ -358,7 +389,11 @@ struct Quadruped: Rigging {
             let at = root + turned(arch.point(x) - UV(0, sag), bank) - turned(UV(x, 0), turn)
             sk.set(band, point3(at), rot: rz(turn) * roll, scale: breathing)
         }
-        let skull = rz(carried * 0.48 + aim + 0.027 * sin(d.phase * 2) * drive) * ry(-d.yaw) * rx(0.04 * d.dtail)
+        // The idle glance turns the face a little towards the viewer. The
+        // tabby keeps it towards the viewer whichever way it faces, rather
+        // than looking away from the room each time it walks to the left.
+        let glance = actor == .tabby ? d.headLead + (d.yaw - d.headLead) * d.facing : d.yaw
+        let skull = rz(carried * 0.48 + aim + 0.027 * sin(d.phase * 2) * drive) * ry(-glance) * rx(0.04 * d.dtail)
         sk.set(.head, point3(head), rot: skull)
         if let ear = ears {
             for near in [true, false] {
@@ -377,11 +412,15 @@ struct Quadruped: Rigging {
         sk.length(.neck, shoulder, head, 0, simd_length((s.ear - s.shoulder) * s.units))
         if actor == .rabbit { sk.set(.tail0, place(xy(0.073, 0.522)), 0) }
         if let first = s.tail.first {
-            var last = point3(place(first))
+            var last = point3(place(s.tailRoot ?? first))
             for (i, bone) in Bone.tail.enumerated() {
                 let t = Float(i) / Float(Bone.tail.count)
                 let wave = 0.34 * sin(2.9 * d.t - 4.4 * t) + 0.19 * sin(d.phase - 3.1 * t) * drive
-                let up = actor.isCat ? 0.73 * (1 - 0.83 * drive) : (actor == .fox ? 0.59 * d.air : 0)
+                // A cat at ease walks with its tail up; it streams out behind
+                // only at a gallop.
+                let up = actor.isCat
+                    ? Self.catTailLift * (1 - drive) + drive * 0.12 * gallop
+                    : (actor == .fox ? 0.59 * d.air : 0)
                 let pelvis = bank - pitch + 0.6 * arch.angle(-arch.half)
                 // The far end of a tail is late: it hangs below a rising
                 // body, streams above a falling one and dips at a landing.
@@ -389,6 +428,13 @@ struct Quadruped: Rigging {
                 let sweep = pelvis * (1 - t) + wave - up - 0.44 * d.lean * (1 - t) + 0.48 * d.wobble + trailing
                 let delta = (fur(at: t + 1 / 12) - fur(at: t)) * s.units
                 var theta = angleDown(delta) + sweep
+                if actor.isCat {
+                    // Walking, the tail goes up from the root and hooks over
+                    // at the tip, swaying a little with each step.
+                    let carry = 0.92 * drive * (1 - gallop) * (1 - d.air)
+                    let hooked = -2.3 - 0.3 * t - 1.15 * t * t * t + 0.35 * wave + pelvis * (1 - t)
+                    theta = mixf(theta, hooked, carry)
+                }
                 if last.y < 0.14 { theta -= ease((0.14 - last.y) / 0.13) * 1.14 }
                 let side = 0.32 * sin(1.94 * d.t - t * 4.2) + 0.27 * d.wobble
                 // When a gallop stops, the last links can drop faster
@@ -414,11 +460,20 @@ struct Quadruped: Rigging {
                 let sign: Float = front ? 1 : -1
                 let l = lengths(front)
                 let rootJoint = front ? shoulder : hip
-                let z = side * (front ? 0.083 : 0.076) * sqrt(s.thickness)
-                let duty = mixf(0.57, 0.279, d.run)
+                // A cat stands with its legs under it, the paws almost in
+                // one line, not out at the sides like a table's.
+                let z = side * (s.spread.map { front ? $0.x : $0.y }
+                    ?? (actor == .tabby ? (front ? 0.064 : 0.062) : (front ? 0.083 : 0.076)) * sqrt(s.thickness))
+                let feline = actor.isCat
+                let duty = feline ? mixf(0.66, 0.3, d.run) : mixf(0.57, 0.279, d.run)
                 let rise = (0.073 + 0.069 * d.run) * (front ? 0.94 : 1)
+                // A cat walks in lateral sequence: each hind paw comes down a
+                // quarter of a stride before the fore paw on its own side and
+                // lands where that fore paw stood. Faster, the pairs become
+                // diagonal, a trot, until the gallop takes over.
+                let lag: Float = feline ? mixf(0.25, 0.5, ease((d.run - 0.28) / 0.14)) : 0.42
                 let walk = Footfall(
-                    d.cycles + (near ? 0 : 0.5) + (front ? 0 : 0.42), duty: duty, span: stride, rise: rise)
+                    d.cycles + (near ? 0 : 0.5) + (front ? 0 : lag), duty: duty, span: stride, rise: rise)
                 let bound = Footfall(
                     d.cycles + (near ? 0 : 0.145) + (front ? 0 : 0.48), duty: duty, span: stride, rise: rise)
                 let footstep = Footfall(from: walk, to: bound, amount: gallop)
@@ -475,10 +530,16 @@ struct Quadruped: Rigging {
                 let length = (l.x + l.y + l.z) * 1.085
                 let delta = toe - rootJoint
                 if simd_length_squared(delta) > length * length { toe = rootJoint + simd_normalize(delta) * length }
+                // A cat folds its wrist right back as a fore paw leaves the
+                // ground and opens it again only to reach for the next step.
+                let swing = actor.isCat
+                    ? (front ? 1.25 * min(0, footstep.toe) + 0.3 * max(0, footstep.toe)
+                        : 0.42 * footstep.toe)
+                    : (front ? 0.38 : 0.34) * footstep.toe
                 let ankleAngle =
                     front
-                    ? 0.072 + 0.38 * footstep.toe * drive + 0.71 * pull
-                    : 0.26 + 0.34 * footstep.toe * drive + 0.56 * pull
+                    ? (s.ankles?.x ?? 0.072) + swing * drive + 0.71 * pull
+                    : (s.ankles?.y ?? 0.26) + (swing - s.pawTrail * footstep.airborne) * drive + 0.56 * pull
                 let ankle = toe - turned(xy(0, -l.z), ankleAngle)
                 let bent = Skeleton.hinge(rootJoint, ankle, l.x, l.y, front ? -1 : 1)
                 let straight = mix2(rootJoint, ankle, l.x / max(0.001, l.x + l.y))

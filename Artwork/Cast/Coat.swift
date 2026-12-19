@@ -25,8 +25,12 @@ enum AnimalCoat {
         case .rabbit: baseLength = 0.009
         case .corgi: baseLength = 0.008
         case .siamese: baseLength = 0.0045
+        // A young cat's coat is soft and stands off it: what softens its
+        // outline and makes it round.
+        case .tabby: baseLength = 0.0115
         default: baseLength = 0.006
         }
+        let fluffy = actor == .tabby
         for i in stride(from: first, to: end - 2, by: 3) {
             let a = mesh.vertices[Int(mesh.indices[i])]
             let b = mesh.vertices[Int(mesh.indices[i + 1])]
@@ -64,15 +68,19 @@ enum AnimalCoat {
                 if simd_length_squared(flow) < 1e-8 { flow = simd_cross(n, V(0.21, 0.37, 0.83)) }
                 flow = simd_normalize(flow)
                 let side = simd_normalize(simd_cross(n, flow))
-                let plume: Float = Bone.tail.contains(bone) || bone == .neck ? 1.35 : (head ? 0.58 : 1)
+                let plume: Float = Bone.tail.contains(bone) || bone == .neck ? 1.35 : (head ? (fluffy ? 0.9 : 0.58) : 1)
                 let rootJoint = [.armL, .armR, .thighL, .thighR].contains(bone)
                     ? 1 - ease((-root.y - 0.01) / 0.055) : 0
-                let length = baseLength * plume * (0.55 + random() * 0.8) * lengthScale * (1 + 0.6 * rootJoint)
+                // Longer under the belly and chest: the fringe that hides
+                // where the legs leave the body.
+                let fringe: Float = fluffy && body ? 1 + 0.8 * ease((-n.y - 0.15) / 0.6) : 1
+                let length = baseLength * plume * (0.55 + random() * 0.8) * lengthScale * (1 + 0.6 * rootJoint) * fringe
                 let width = (0.00045 + 0.00040 * random()) * (actor == .panda ? 1.15 : 1)
                 let lean = side * ((random() - 0.5) * length * 0.23)
                 let at = root + n * 0.00018
-                let middle = at + flow * (length * 0.49) + n * (length * 0.34) + lean * 0.4
-                let tip = at + flow * length + n * (length * 0.21) + lean
+                let stand: Float = fluffy ? 1.6 : 1
+                let middle = at + flow * (length * 0.49) + n * (length * 0.34 * stand) + lean * 0.4
+                let tip = at + flow * length + n * (length * 0.21 * stand) + lean
                 let uv = a.uv * weights.x + b.uv * weights.y + c.uv * weights.z
                 let gain = blended.w * (0.96 + 0.08 * random())
                 let base = UInt32(mesh.vertices.count)
@@ -427,6 +435,8 @@ enum AnimalContact {
             guard let bone = Bone(rawValue: Int(vertex.point.w)), bones.contains(bone) else { continue }
             points[bone, default: []].append(V(vertex.point.x, vertex.point.y, vertex.point.z))
         }
+        // A model bound whole: each point with the bone it mostly follows.
+        for bone in bones { points[bone, default: []] += mesh.boundPoints(on: bone) }
         store.lock.withLock { store.points[actor] = points }
     }
 
@@ -507,7 +517,9 @@ enum AnimalPaws {
             var fur = paint ?? Paint(0, front ? 0.65 : 0.30, 0.94)
             fur.at = CoatPattern(actor).leg(front: front, t: 1, side: 0)
             let lo: Float, hi: Float, width: Float, height: Float
-            if feline { lo = -0.033; hi = 0.061; width = 0.0305; height = 0.065 }
+            // A cat's paw is round and neat: little longer than it is broad.
+            if actor == .tabby { lo = front ? -0.027 : -0.03; hi = front ? 0.05 : 0.054; width = 0.035; height = 0.06 }
+            else if feline { lo = -0.033; hi = 0.061; width = 0.0305; height = 0.065 }
             else if actor == .fox { lo = -0.039; hi = 0.066; width = 0.031; height = 0.060 }
             else if actor == .panda { lo = -0.065; hi = 0.106; width = 0.051; height = 0.076 }
             else if actor == .raccoon { lo = -0.035; hi = 0.055; width = 0.029; height = 0.060 }

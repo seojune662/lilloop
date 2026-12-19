@@ -40,13 +40,27 @@ enum QuadrupedFinish {
                     let length = rig.rests[bone.rawValue]
                     let a: Float, b: Float, middle: Float
                     switch part {
+                    // The tabby, a young cat, has a slim thigh that the flank
+                    // takes in, not a ham standing off it; below it a kitten's
+                    // legs are soft and thick with fluff down to big round paws,
+                    // a quarter as broad as they are long, not bare shanks.
+                    case 0 where actor == .tabby:
+                        a = front ? 0.048 : 0.064; b = front ? 0.036 : 0.046; middle = front ? 0.044 : 0.05
+                    case 1 where actor == .tabby:
+                        a = front ? 0.037 : 0.047; b = 0.03; middle = front ? 0.034 : 0.038
+                    case _ where actor == .tabby: a = 0.03; b = 0.031; middle = 0.028
                     case 0: a = front ? 0.050 : 0.078; b = front ? 0.029 : 0.042; middle = front ? 0.047 : 0.074
                     case 1: a = front ? 0.030 : 0.042; b = 0.022; middle = front ? 0.027 : 0.031
                     default: a = 0.023; b = 0.024; middle = 0.021
                     }
+                    // The tabby's thigh and upper arm are broad from front to
+                    // back and flat against the body, as muscle under skin is,
+                    // so the flank runs onto them without a crease.
+                    let flat = actor == .tabby && part == 0
                     segment(&mesh, bone, pattern: pattern, front: front, page: page, length: length, start: a * scale,
                         end: b * scale, middle: middle * scale,
-                        uvStart: start / total, uvEnd: (start + length) / total, proximal: part == 0)
+                        uvStart: start / total, uvEnd: (start + length) / total, proximal: part == 0,
+                        long: flat ? (front ? 1.06 : 1.0) : 1, depth: flat ? (front ? 0.78 : 0.8) : 0.86)
                     start += length
                 }
             }
@@ -57,16 +71,22 @@ enum QuadrupedFinish {
             // A C1 radius profile keeps a lifted collar round in motion.
             let neckScale: Float = actor == .panda ? 1.46 : actor == .raccoon ? 1.14
                 : actor == .rabbit ? 1.10 : actor == .corgi ? 1.095 : actor == .fox ? 1.025 : 1
-            segment(&mesh, .neck, pattern: pattern, front: true, page: page, length: collar, start: 0.115 * neckScale,
-                end: 0.070 * neckScale, middle: 0.100 * neckScale,
-                uvStart: 0, uvEnd: 1, proximal: false, rounded: true)
+            // The tabby's neck runs up from its withers to a head it carries
+            // forward: a young cat's ruff, thick all the way and widest at
+            // its big head, so the throat meets the jaw.
+            let tabby = actor == .tabby
+            segment(&mesh, .neck, pattern: pattern, front: true, page: page, length: collar,
+                start: (tabby ? 0.104 : 0.115) * neckScale, end: (tabby ? 0.1 : 0.070) * neckScale,
+                middle: (tabby ? 0.104 : 0.100) * neckScale,
+                uvStart: 0, uvEnd: 1, proximal: false, rounded: true, crest: tabby ? 0.01 : 0)
         }
         AnimalCoat.grow(&mesh, actor: actor, bones: surfaceBones, from: first,
             photographicOnly: false, density: 5600, lengthScale: 0.78)
         if actor != .tuxedo {
             // Real-colour guard hairs overlap the moving skull/neck join.
+            // The tabby's is a young cat's soft ruff.
             AnimalCoat.grow(&mesh, actor: actor, bones: [.neck], photographicOnly: false,
-                density: 11500, lengthScale: 0.66, accept: { $0.y < -0.72 * collar })
+                density: 11500, lengthScale: actor == .tabby ? 1.1 : 0.66, accept: { $0.y < -0.72 * collar })
 
         }
 
@@ -74,7 +94,8 @@ enum QuadrupedFinish {
 
     private static func segment(
         _ mesh: inout Skin, _ bone: Bone, pattern: CoatPattern, front: Bool, page: Int, length: Float, start: Float,
-        end: Float, middle: Float, uvStart: Float, uvEnd: Float, proximal: Bool, rounded: Bool = false
+        end: Float, middle: Float, uvStart: Float, uvEnd: Float, proximal: Bool, rounded: Bool = false,
+        long: Float = 1, depth: Float = 0.86, crest: Float = 0
     ) {
         let rows = 32, sides = 28
         let cap: Float = proximal ? min(start * 0.75, length * 0.40) : min(0.022, 0.20 * length)
@@ -90,8 +111,11 @@ enum QuadrupedFinish {
                 : row > 0.90 ? -endCap * cos((1 - row) / 0.10 * .pi / 2) : 0)
             let flex = 0.006 * pow(sin(.pi * t), 2)
             let side: Float = [.armL, .thighL].contains(bone) ? 1 : -1
-            let inset = proximal ? side * start * 0.35 * (1 - ease(t / 0.48)) : 0
-            return V(cos(angle) * r * round - flex, y, sin(angle) * r * round * 0.86 - inset)
+            let inset = proximal ? side * start * 0.35 * (1 - ease(t / 0.48)) * (depth / 0.86) : 0
+            // The nape: the top of a neck thickens towards the skull and
+            // meets the back of the head without a step.
+            let nape = crest * pow(max(0, cos(angle)), 1.5) * exp(-pow((t - 0.72) / 0.32, 2)) * round
+            return V(cos(angle) * r * round * long - flex + nape, y, sin(angle) * r * round * depth - inset)
         }
         for j in 0...rows {
             let t = Float(j) / Float(rows)

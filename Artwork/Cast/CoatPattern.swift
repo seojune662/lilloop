@@ -27,9 +27,13 @@ struct CoatPattern {
         switch actor {
         case .tabby:
             offset = UV(0,0)
-            rib = [V(104,-54,81), V(149,-102,112), V(166,-111,124),
-                V(163,-117,122), V(153,-122,114), V(148,-120,113),
-                V(154,-120,119), V(178,-88,106), V(208,27,87)]
+            // A young cat, light and round: the chest is the deepest part,
+            // just behind the elbows; the belly rises a little to the
+            // thighs; the loin is the highest point of the back and the
+            // croup rounds down past the root of the tail.
+            rib = [V(98,-34,78), V(142,-86,114), V(168,-104,124),
+                V(166,-96,112), V(154,-110,116), V(148,-124,122),
+                V(154,-130,124), V(166,-102,108), V(150,-52,80)]
             flank = [V(190,188,240), V(235,149,279), V(294,127,284),
                 V(355,128,298), V(409,134,299), V(472,139,295),
                 V(528,130,295), V(584,100,250), V(624,77,182)]
@@ -137,7 +141,9 @@ struct CoatPattern {
     func torso(_ t: Float, _ angle: Float) -> (height: Float, width: Float, uv: UV) {
         let cut = sample(rib, t) * 0.001
         let color = sample(flank, t)
-        let end = sat(min(t, 1 - t) / 0.139)
+        // A young cat's chest and rump are round: their ends take longer
+        // to close.
+        let end = sat(min(t, 1 - t) / (actor == .tabby ? 0.17 : 0.139))
         let cap = sqrt(max(0.000001, end * (2 - end)))
         let rise = -cos(angle) * cap
         let v = 0.5 + 0.5 * rise

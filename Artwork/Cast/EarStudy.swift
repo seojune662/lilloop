@@ -5,7 +5,9 @@ import simd
 extension FelinePortrait {
     /// The soft outer ridge turns all the way into the hollow. The two
     /// skins share the exact same edge, even at the tip and on a flick.
-    static func pinna(_ mesh: inout Skin, actor: DesktopActor, page: Int, side: Float) -> Bool {
+    /// `hollow`, when given, is a page laid out as the front study, graded,
+    /// to read the inside of the ear from.
+    static func pinna(_ mesh: inout Skin, actor: DesktopActor, page: Int, side: Float, hollow: Int? = nil) -> Bool {
         guard page + 2 < mesh.textile.swatches.count else { return false }
         let bone: Bone = side > 0 ? .earL : .earR
         let height, breadth, spread, tilt, depth, bottom, incline: Float
@@ -13,7 +15,7 @@ extension FelinePortrait {
         case .siamese:
             (height, breadth, spread, tilt, depth, bottom, incline) = (0.146, 0.053, 0.331, 0.34, 0.025, -0.007, 0.49)
         case .tabby:
-            (height, breadth, spread, tilt, depth, bottom, incline) = (0.136, 0.051, 0.283, 0.26, 0.023, -0.009, 0.47)
+            (height, breadth, spread, tilt, depth, bottom, incline) = (0.19, 0.082, 0.2, 0.1, 0.032, -0.012, 0.47)
         case .tuxedo:
             (height, breadth, spread, tilt, depth, bottom, incline) = (0.127, 0.050, 0.25, 0.33, 0.022, -0.017, 0.48)
         case .fox:
@@ -43,7 +45,8 @@ extension FelinePortrait {
         for inside in [true, false] {
             // The inner hairs come from the front study, the outward
             // fur and dark tips from the ear seen in profile.
-            let textile = Paint(inside ? page : page + 1, 0.5, 0.3, light: inside ? 0.99 : 0.94).finished(.photograph)
+            let light: Float = actor == .tabby ? 1 : (inside ? 0.99 : 0.94)
+            let textile = Paint(inside ? hollow ?? page : page + 1, 0.5, 0.3, light: light).finished(.photograph)
             var points = [(p: V, n: V, uv: UV?)]()
             var indices = [UInt32]()
             for j in 0...rows {
@@ -66,7 +69,9 @@ extension FelinePortrait {
                     } else {
                         let low: UV, high: UV, span: Float
                         switch actor {
-                        case .tabby: (low, high, span) = (UV(0.321, 0.383), UV(0.472, 0.054), 0.086)
+                        // The profile has the inside of the tabby's ear, pale;
+                        // the back of it is the coat, read off the nape.
+                        case .tabby: (low, high, span) = (UV(0.26, 0.40), UV(0.35, 0.19), 0.045)
                         case .siamese: (low, high, span) = (UV(0.320, 0.420), UV(0.472, 0.059), 0.081)
                         case .tuxedo: (low, high, span) = (UV(0.336, 0.380), UV(0.493, 0.052), 0.079)
                         default: (low, high, span) = (UV(0.325, 0.405), UV(0.503, 0.051), 0.104)

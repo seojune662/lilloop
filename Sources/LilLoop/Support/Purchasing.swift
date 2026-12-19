@@ -2,13 +2,16 @@ import Foundation
 import LoopCore
 import LoopStore
 
-// 사용자 결정(2026-12-18): 캐릭터 하나, 고른 다섯, 전부를 판다. 결제는 브라우저의
-// lilloop.app에서 하고, 앱은 서버가 확인한 것만 받는다. All of this is idle in a
-// build that does not sell: `purchases` is nil and no request is ever made.
+// 사용자 결정(2026-12-18): 캐릭터 하나, 고른 다섯, 전부를 판다. 결제는 lilloop.app의
+// 결제 페이지에서 하고, 앱은 서버가 확인한 것만 받는다. 2026-12-19: 브라우저 창이 앞에
+// 보이지 않아 결제가 안 되는 것처럼 보였고, 사용자가 앱 안 결제를 원했다. 같은 페이지를
+// 앱의 시트에 띄우고(CheckoutSheet.swift), 브라우저는 시트의 버튼으로 연다. All of
+// this is idle in a build that does not sell: `purchases` is nil and no request
+// is ever made.
 
 /// The part of buying that the screen does not show.
 struct Till {
-    /// Hands the checkout page to the browser.
+    /// Hands the checkout page to the browser, when the buyer asks for it.
     var open: ((URL) -> Void)?
     /// One checkout is being opened: a second click waits for it.
     var starting = false
@@ -56,9 +59,9 @@ extension Model {
                 let checkout = try await purchases.begin(order)
                 guard let self else { return }
                 self.till.starting = false
-                self.till.open?(checkout.url)
+                self.checkoutPage = checkout.url
+                self.showingCheckout = true
                 self.awaitingPayment = true
-                self.notify("브라우저에서 결제를 진행해 주십시오.")
                 self.watchPurchases()
             } catch {
                 guard let self else { return }
@@ -76,7 +79,24 @@ extension Model {
 
     /// The checkout page sent the buyer back. That is a reason to ask the
     /// server, not a payment.
-    func returnedFromCheckout() { refreshPurchases(.link) }
+    func returnedFromCheckout() {
+        showingCheckout = false
+        refreshPurchases(.link)
+    }
+
+    /// The last checkout again, in the app.
+    func reopenCheckout() {
+        if checkoutPage != nil { showingCheckout = true }
+    }
+
+    /// The same page in the default browser, for a buyer who would rather
+    /// pay there. The app keeps looking for the payment as before.
+    func checkoutInBrowser() {
+        guard let page = checkoutPage else { return }
+        showingCheckout = false
+        till.open?(page)
+        notify("브라우저에서 결제 페이지를 열었습니다.")
+    }
 
     func refreshPurchases(_ occasion: RefreshPolicy.Occasion) {
         guard purchases != nil else { return }
@@ -120,6 +140,11 @@ extension Model {
             update { $0.license(standing.actors) }
             let after = Set(game.licensed ?? [])
             let gained = DesktopActor.allCases.filter { after.contains($0) && !before.contains($0) }
+            // Paid: the checkout window has done its work.
+            if !gained.isEmpty {
+                showingCheckout = false
+                checkoutPage = nil
+            }
             if gained.count == 1 {
                 notify("\(gained[0].title.object) 구입했습니다.")
             } else if gained.count > 1 {

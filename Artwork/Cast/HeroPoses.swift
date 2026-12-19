@@ -11,7 +11,8 @@ extension AerialRig {
     /// again at both ends of the turn. Pose this before the fingers are
     /// hung on the hands, and `tumble` after everything else.
     static func tuck(_ sk: inout Skeleton, _ m: LiveMotion) {
-        let spin = Float(m.tumble)
+        // Either way round: negative is a back tuck off a wall.
+        let spin = abs(Float(m.tumble))
         guard spin > 0.001 else { return }
         let tuck = sin(min(1, spin / (2 * .pi)) * .pi)
         for side: Float in [-1, 1] {
@@ -22,10 +23,11 @@ extension AerialRig {
         sk.swivel(.head, rz(-0.4 * tuck))
     }
 
-    /// The whole figure, props and all, turned forward about its middle.
+    /// The whole figure, props and all, turned about its middle: forward
+    /// for a positive `tumble`, backward for a negative one.
     static func tumble(_ sk: inout Skeleton, _ m: LiveMotion) {
         let spin = Float(m.tumble)
-        guard spin > 0.001 else { return }
+        guard abs(spin) > 0.001 else { return }
         let middle = sk.origin(.pelvis) + V(0.03, 0.1, 0)
         sk.moveAll(turn: rz(-spin), about: middle)
     }
