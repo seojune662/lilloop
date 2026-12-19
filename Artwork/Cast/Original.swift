@@ -31,7 +31,14 @@ struct OriginalCast: CastMember {
     func build(_ mesh: inout Skin, paint: Int) {
         buildIndividuality(&mesh, page: paint)
         buildToys(&mesh, page: paint)
+        // As a baby, Tripo's whole model crawls on the rig (CastFigure),
+        // for every look; the toys stay ours.
+        if let whole = babyModel, let rig = CastFigure.crawler(look: look) {
+            CastFigure.dressCrawler(&mesh, whole, rest: rig.pose(LiveMotion(), view: .wall))
+        }
     }
+    /// The whole model this member wears, only as a baby.
+    private var babyModel: CastFigure.Whole? { stage == .baby ? CastFigure.whole(.original) : nil }
     func finish(_ sk: inout Skeleton, _ m: LiveMotion) {
         finishIndividuality(&sk, m)
         if let take = Take(m), take.w > 0.0005 { play(&sk, take) }
@@ -44,7 +51,7 @@ extension OriginalCast {
         0xE6C992, 0x426B73, 0x70AEB3, 0x628A41, 0xAC753E, 0xF3EFE0, 0x4D392C, 0xCF7861,
         0x9CE4FB, 0xFFFDF5, 0xF8C345, 0xEC5342, 0x277998, 0x363647, 0xAA8DDC, 0x87E6C7,
     ])
-    func pages() -> [CGImage] { [Self.individualityColors.page()].compactMap { $0 } }
+    func pages() -> [CGImage] { [Self.individualityColors.page(), babyModel?.page].compactMap { $0 } }
 
     /// Keep all facial details together as the head turns.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
@@ -66,6 +73,21 @@ extension OriginalCast {
         let end = reach.end
         sk.put(hand, at: end, rot: rz(angle * w) * oldTurn)
         return end
+    }
+
+    /// Tripo's baby's hand to its face: the wrist at `at` in the head's
+    /// axes, the fingers up the face and the palm on it.
+    private func faceHand(_ sk: inout Skeleton, near: Bool, at: V, w: Float) {
+        guard w > 0.0005 else { return }
+        let hand: Bone = near ? .handL : .handR
+        let was = sk.turn(hand)
+        let end = individualityHand(&sk, near: near, to: sk.point(.head, at), w: w)
+        // Planted, the hand's fingers point ahead and its palm down: turn
+        // ahead to the head's up and down to its face.
+        let head = sk.turn(.head)
+        let up = head.columns.1, ahead = head.columns.0
+        let onto = Rotation(columns: (up, ahead, simd_cross(up, ahead)))
+        sk.put(hand, at: end, rot: Rotation(simd_slerp(simd_quatf(was), simd_quatf(onto * was), sat(w))))
     }
 
     private func buildIndividuality(_ mesh: inout Skin, page: Int) {
@@ -184,8 +206,14 @@ extension OriginalCast {
             let hide = a.ramp(0.10, 0.29) * (1 - a.ramp(0.63, 0.80))
             let peep = a.during(0.34, 0.70) * (0.5 + 0.5 * sin(a.t * 5))
             individualityLook(&sk, pitch: -0.09 * hide, yaw: side * (0.12 * peep - 0.08 * hide), w: w)
-            let cheek = sk.point(.head, V(0.17, 0.055, side * (0.12 + 0.025 * peep)))
-            individualityHand(&sk, near: near, to: cheek, w: hide * w, angle: 0.9 * hide)
+            if babyModel != nil {
+                // Tripo's baby: the palm over the near eye, fingers up, and
+                // a little way off it to peep round.
+                faceHand(&sk, near: near, at: V(0.152, 0.03, side * (0.045 + 0.03 * peep)), w: hide * w)
+            } else {
+                let cheek = sk.point(.head, V(0.17, 0.055, side * (0.12 + 0.025 * peep)))
+                individualityHand(&sk, near: near, to: cheek, w: hide * w, angle: 0.9 * hide)
+            }
             sk.swivel(.head, rx(side * 0.07 * sin(a.t * 4) * peep * w))
         case "blockHug" where stage == .toddler:
             let lift = a.ramp(0.22, 0.39) * (1 - a.ramp(0.70, 0.86))
@@ -358,9 +386,16 @@ extension OriginalCast {
             let nod = 0.5 + 0.5 * cos(a.t * 3.8)
             individualityLook(&sk, pitch: -0.08 - 0.2 * nod, w: weight)
             let rub = a.during(0.16, 0.65, soft: 0.12)
-            let eye = sk.point(
-                .head, V(baby ? 0.16 : 0.095, 0.06 + 0.014 * sin(a.t * 15), side * (baby ? 0.105 : 0.048)))
-            individualityHand(&sk, near: near, to: eye, w: weight * rub, angle: 1.11)
+            if babyModel != nil {
+                // Tripo's baby rubs its near eye with the heel of its hand.
+                let round = a.t * 15
+                faceHand(&sk, near: near, at: V(0.148, 0.022 + 0.01 * sin(round), side * (0.05 + 0.008 * cos(round))),
+                         w: weight * rub)
+            } else {
+                let eye = sk.point(
+                    .head, V(baby ? 0.16 : 0.095, 0.06 + 0.014 * sin(a.t * 15), side * (baby ? 0.105 : 0.048)))
+                individualityHand(&sk, near: near, to: eye, w: weight * rub, angle: 1.11)
+            }
         case "bubbles":
             let beat = a.beat(a.length * 0.25)
             let f = beat.part

@@ -174,8 +174,9 @@ extension Skeleton {
         let down = V(0, -1, 0)
         let first = Self.swing(from: down, to: joint - a)
         let second = Self.swing(from: joint - a, to: end - joint) * first
-        put(upper, at: a, rot: first)
-        put(lower, at: joint, rot: second)
+        let s1 = drawn(upper, l1), s2 = drawn(lower, l2)
+        put(upper, at: a, rot: first, scale: V(Self.girth(s1), s1, Self.girth(s1)))
+        put(lower, at: joint, rot: second, scale: V(Self.girth(s2), s2, Self.girth(s2)))
         return (joint, end)
     }
 }

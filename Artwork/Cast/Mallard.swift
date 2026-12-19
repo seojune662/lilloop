@@ -406,6 +406,13 @@ struct MallardCast: CastMember {
     }
 
     func build(_ mesh: inout Skin, paint: Int) {
+        if BirdFigure.active(.mallard) {
+            // Tripo's drake brings its own body (BirdFigure); the props are ours.
+            buildProps(&mesh, paint)
+            buildIndividuality(&mesh, page: paint + 2)
+            buildBubbleReply(&mesh, page: paint + 2)
+            return
+        }
         mesh.remove([.head, .neck, .wingL, .wingR, .thighL, .thighR, .calfL, .calfR, .footL, .footR])
         BirdSilhouette.closeTrunkFront(&mesh)
         BirdSilhouette.shape(&mesh, actor: .mallard)
@@ -729,6 +736,7 @@ struct MallardCast: CastMember {
     static let gravity: Float = 13.4
 
     func finish(_ sk: inout Skeleton, _ m: LiveMotion) {
+        defer { BirdFigure.finish(&sk, m, actor: .mallard, holds: modelWings(sk)) }
         defer { blendNeck(&sk) }
         defer { finishBubbleReply(&sk, m) }
         defer { finishIndividuality(&sk, m) }
@@ -774,6 +782,23 @@ struct MallardCast: CastMember {
             sk.put(
                 Self.crumb, at: mix3(crumb.at, bill, crumb.held), rot: rz(crumb.spin),
                 scale: crumb.size * weight)
+        }
+    }
+
+    /// For Tripo's drake (BirdFigure): how far out each of the wings made
+    /// here was put, how high and how folded, read back from their bones
+    /// for the model's own wings.
+    private func modelWings(_ sk: Skeleton) -> [BirdFigure.WingHold]? {
+        guard BirdFigure.active(.mallard) else { return nil }
+        let trunk = sk.turn(.trunk)
+        return (0..<2).map { side in
+            let arm = sk.basis(Self.arm[side]), size = simd_length(arm.columns.1)
+            guard size > 0.001 else { return BirdFigure.WingHold() }
+            let span = trunk.transpose * simd_normalize(arm.columns.0)
+            let raise = asin(max(-1, min(1, span.y)))
+            let bend = simd_dot(simd_normalize(arm.columns.0), sk.turn(Self.hand[side]).columns.0)
+            let fold = acos(max(-1, min(1, bend))) / 2.5
+            return BirdFigure.WingHold(open: size, raise: max(-1, min(1, (raise - 0.35) / 1.0)), fold: sat(fold))
         }
     }
 
@@ -1101,7 +1126,10 @@ struct MallardCast: CastMember {
         let shut = take.rise(1.8, 2.5) * (1 - take.rise(wake - 0.1, wake + 0.25))
         a.shut = max(a.shut, shut * (1 - 0.9 * peek))
         let breath = sin(t * 1.8)
-        c.shift = V(-0.012 * down, (-0.128 + 0.004 * breath) * down, 0)
+        // Down onto its belly: Tripo's drake (BirdFigure) carries its own
+        // lower than the one made here, and its folded legs under it.
+        let settle = BirdFigure.belly(.mallard).map { $0 - 0.035 } ?? 0.128
+        c.shift = V(-0.012 * down, (-settle + 0.004 * breath) * down, 0)
         c.pitch = -0.04 * down
         c.legTuck = down
         // Slide the flat feet under the breast before settling. A foot

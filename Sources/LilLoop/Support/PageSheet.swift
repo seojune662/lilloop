@@ -121,6 +121,14 @@ import LoopArt
         model.settingsPane = .desktop
         await save("settings-wide")
         window.setContentSize(normal)
+        // 창 안의 글자와 버튼도 밟기, read through Accessibility and then by capture.
+        model.set(\Monitoring.automaticPlatforms, true)
+        model.settingsPane = .privacy
+        await save("settings-privacy-access")
+        model.set(\Monitoring.platformReader, .screen)
+        await save("settings-privacy-screen")
+        model.set(\Monitoring.platformReader, nil)
+        model.set(\Monitoring.automaticPlatforms, nil)
         model.acquire(.football)
         model.use(.football)
         model.page = .home

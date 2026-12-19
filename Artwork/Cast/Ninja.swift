@@ -13,9 +13,21 @@ struct NinjaCast: CastMember {
     func tune(_ study: inout Biped.Study) {
         study.front = Skin.Face(1, 0.535, 0.084, 0.438, 0.164, fitted: true)
         study.shoulderSpan = 0.119
+        // With Tripo's ninja the rig takes the model's shoulders and head.
+        CastFigure.tune(&study, .ninja)
     }
 
     func build(_ mesh: inout Skin, paint: Int) {
+        if let whole = CastFigure.whole(.ninja) {
+            // The whole model wears the hood, jacket, sash, gloves and
+            // shoes; the turns' props stay ours.
+            buildIndividuality(&mesh, page: paint)
+            buildFeats(&mesh, page: paint)
+            CastFigure.dress(&mesh, whole, rest: Biped(.ninja).pose(LiveMotion(), view: .wall),
+                             removing: CastFigure.body.union([.earL, .earR, .wingL, .wingR, .shinL, .shinR])
+                                .union(Bone.cloth))
+            return
+        }
         costume(&mesh, page: paint)
         NinjaHood.build(&mesh, paint + 1)
         buildIndividuality(&mesh, page: paint)
@@ -55,8 +67,9 @@ extension NinjaCast {
     ])
     func pages() -> [CGImage] {
         let plain = Self.individualityColors.page()
+        // Tripo's ninja's texture comes last (CastFigure.dress).
         return [plain, NinjaHood.page ?? plain, FieldCloth.indigo.page ?? plain,
-                FieldCloth.leather.page ?? plain].compactMap { $0 }
+                FieldCloth.leather.page ?? plain, CastFigure.whole(.ninja)?.page].compactMap { $0 }
     }
 
     /// Keep the hood and face together when the performer turns.

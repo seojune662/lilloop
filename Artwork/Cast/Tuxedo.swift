@@ -17,7 +17,22 @@ struct TuxedoCast: CastMember {
         Grade(rim: V4(0.36, 0.41, 0.50, 1), light: V4(2.4, 1.5, 1.7, 1.2), tone: V4(1.05, 1, 0, 1.1))
     }
 
+    func tune(_ study: inout Quadruped.Study) {
+        QuadrupedFigure.tune(.tuxedo, &study)
+    }
+
     func build(_ mesh: inout Skin, paint: Int) {
+        if let figure = QuadrupedFigure.loaded(.tuxedo) {
+            // Tripo's cat, whole, on the rig: the box of its turn is ours.
+            buildIndividuality(&mesh, page: paint + 3)
+            QuadrupedFigure.bind(&mesh, figure, page: paint + 4)
+            // Its own whiskers were folded into the face: thin drawn ones
+            // from the pads instead, which twitch as the cat's do.
+            Self.whiskers(&mesh, ink: Kit(page: paint + 1))
+            AnimalContact.record(
+                mesh, actor: .tuxedo, bones: [.head, Part.whiskL, Part.whiskR, .armL, .armR, .elbowL, .elbowR])
+            return
+        }
         let ink = Kit(page: paint + 1)
         mesh.remove([.head, .earL, .earR])
         // The skull is one skin over everything, painted on its own page.
@@ -39,16 +54,7 @@ struct TuxedoCast: CastMember {
                 ear(&mesh, near ? .earL : .earR, side: side, outer: ink.fur, inner: ink.earInside, tuft: ink.tuft)
             }
             // Whiskers: four to a side, each bent once, and two over the eye.
-            let whisker = near ? Part.whiskL : Part.whiskR
-            for (k, lift) in ([0.34, 0.12, -0.10, -0.30] as [Float]).enumerated() {
-                let root = V(0, 0.006 - 0.004 * Float(k), 0)
-                let out = simd_normalize(V(-0.25, lift, side))
-                let length: Float = 0.105 + 0.02 * sin(Float(k) * 1.9 + 1)
-                let middle = root + out * (0.55 * length)
-                let tip = root + out * length + V(-0.012, -0.012, 0)
-                mesh.rod(whisker, ink.whisker, from: root, to: middle, radius: 0.00050, end: 0.00028, rounded: false, sides: 5)
-                mesh.rod(whisker, ink.whisker, from: middle, to: tip, radius: 0.00028, end: 0.00010, rounded: false, sides: 5)
-            }
+            Self.whiskers(&mesh, ink: ink, side: side)
             for k in 0..<2 {
                 let root = eye.at + V(0.004, 0.019, side * 0.004) + V(-0.008 * Float(k), 0.003, 0)
                 let tip = root + V(0.006 - 0.012 * Float(k), 0.030, side * 0.020)
@@ -71,6 +77,22 @@ struct TuxedoCast: CastMember {
         QuadrupedFinish.compact(&mesh)
         AnimalContact.record(mesh, actor: .tuxedo,
             bones: [.head, Part.jaw, Part.whiskL, Part.whiskR, .armL, .armR, .elbowL, .elbowR])
+    }
+
+    /// Four whiskers to a side from the pad, each bent once.
+    private static func whiskers(_ mesh: inout Skin, ink: Kit, side: Float? = nil) {
+        for side in side.map { [$0] } ?? [1, -1] {
+            let whisker = side > 0 ? Part.whiskL : Part.whiskR
+            for (k, lift) in ([0.34, 0.12, -0.10, -0.30] as [Float]).enumerated() {
+                let root = V(0, 0.006 - 0.004 * Float(k), 0)
+                let out = simd_normalize(V(-0.25, lift, side))
+                let length: Float = 0.105 + 0.02 * sin(Float(k) * 1.9 + 1)
+                let middle = root + out * (0.55 * length)
+                let tip = root + out * length + V(-0.012, -0.012, 0)
+                mesh.rod(whisker, ink.whisker, from: root, to: middle, radius: 0.00050, end: 0.00028, rounded: false, sides: 5)
+                mesh.rod(whisker, ink.whisker, from: middle, to: tip, radius: 0.00028, end: 0.00010, rounded: false, sides: 5)
+            }
+        }
     }
 
     func direct(_ m: inout LiveMotion) {
@@ -803,8 +825,10 @@ private func dress(_ sk: inout Skeleton, _ face: Mien) {
         sk.attach(
             near ? Part.pupilL : Part.pupilR, to: .head, at: eye.at, rot: Skeleton.swing(from: axis, to: aim) * eye.axes,
             scale: V(open, 1, 1))
+        // A whole model's pads are just behind and under its own nose.
+        let pad = QuadrupedFigure.nose(.tuxedo).map { V($0.x - 0.022, $0.y - 0.014, side * 0.038) }
         sk.attach(
-            near ? Part.whiskL : Part.whiskR, to: .head, at: V(0.186, 0.004, side * 0.034),
+            near ? Part.whiskL : Part.whiskR, to: .head, at: pad ?? V(0.186, 0.004, side * 0.034),
             rot: ry(-side * face.whiskers))
     }
     let chin = ease(max(face.jaw, face.tongue) / 0.14)
@@ -1222,7 +1246,12 @@ extension TuxedoCast {
     private static let individualityColors = Swatches([
         0xE6C992, 0x426B73, 0x70AEB3, 0x628A41, 0xAC753E, 0xF3EFE0, 0x4D392C, 0xCF7861,
     ])
-    func pages() -> [CGImage] { individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + FelinePortrait.pages(.tuxedo) + QuadrupedFinish.pages(.tuxedo) }
+    func pages() -> [CGImage] {
+        if let figure = QuadrupedFigure.loaded(.tuxedo) {
+            return individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + [figure.page]
+        }
+        return individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + FelinePortrait.pages(.tuxedo) + QuadrupedFinish.pages(.tuxedo)
+    }
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
         sk.move(

@@ -24,6 +24,16 @@ struct Biped: Rigging {
         /// Upper arm and forearm, thigh and shin, where a whole model
         /// brings its own (SoccerModel); otherwise from the landmarks.
         var arm: UV?, leg: UV?
+        /// The arms drawn out to these while a hand holds on, touches or
+        /// climbs, and through the turns in `reachActs`: what the moves
+        /// were measured with, where a whole model's own arms are shorter
+        /// (CastFigure).
+        var gripArm: UV?
+        var reachActs: Set<String> = []
+        /// With `gripArm`, the arms drawn out through every turn too, and
+        /// while the ball is handled: gathered, caught, thrown or passed
+        /// (FootballCast, whose every move was measured with those arms).
+        var reachHandling = false
     }
     let actor: DesktopActor
     let age: Stage
@@ -172,7 +182,9 @@ struct Biped: Rigging {
         s = p
     }
     private var leg: UV { s.leg ?? UV(s.knee.y - s.hip.y + 0.006, s.heel.y - s.knee.y + 0.007) }
-    private var arm: UV { s.arm ?? (young ? UV(0.148, 0.149) : UV(0.166, 0.161)) }
+    private var arm: UV { s.arm ?? (young ? UV(0.148, 0.149) : Self.adultArm) }
+    /// Upper arm and forearm of a grown figure built from the landmarks.
+    static let adultArm = UV(0.166, 0.161)
     private var toe: Float { 1 - s.heel.y }
     func build(_ mesh: inout Skin) {
         if actor == .original {
@@ -334,6 +346,22 @@ struct Biped: Rigging {
         let tucked = shoulders + turned(UV(0.128 + 0.009 * d.breath, -0.105), bend) - transferWeight
         if isPlayer { sk.set(.ball, tucked, -0.071, bend + 0.048 * d.dtail, turn: chestTurn) }
         var knees = UV.zero, heels = UV.zero
+        // How far the arms are drawn out to the reach the moves were made with.
+        var drawnOut: Float = 0
+        if s.gripArm != nil {
+            let acting = Take(m).map { s.reachHandling || s.reachActs.contains($0.name) ? $0.w : 0 } ?? 0
+            drawnOut = max(d.grip, sat(Float(m.poleGrip)), sat(Float(m.touch)), acting)
+            if s.reachHandling {
+                // As the hands close round a ball coming back, and until
+                // it is tucked away (FootballCast.gather).
+                let gathering = m.gather.map { g -> Float in
+                    let t = Float(g.phase)
+                    return (g.caught ? 1 : ease(t / 0.43)) * (1 - ease((t - 0.64) / 0.36))
+                } ?? 0
+                let handling = max(abs(m.ballGesture), m.catching, m.pass?.presence ?? 0)
+                drawnOut = max(drawnOut, sat(Float(handling)), gathering)
+            }
+        }
         for near in [false, true] {
             let sign: Float = near ? 1 : -1
             let gain: Float = near ? 1 : 0.859
@@ -489,12 +517,18 @@ struct Biped: Rigging {
                 hand.x += min(room, 0.124 * 4 * arc * (1 - arc))
             }
             let direction = hand - shoulder
+            let arm = mix2(self.arm, s.gripArm ?? self.arm, drawnOut)
             let reachLimit = (arm.x + arm.y) * 1.072
             if simd_length(direction) > reachLimit { hand = shoulder + simd_normalize(direction) * reachLimit }
             let elbow = Skeleton.hinge(shoulder, hand, arm.x, arm.y, -1)
             let upper: Bone = near ? .armL : .armR, lower: Bone = near ? .elbowL : .elbowR
-            sk.length(upper, shoulder, elbow, az, arm.x, gain: gain)
-            sk.length(lower, elbow, hand, az, arm.y, gain: gain)
+            if s.gripArm != nil {
+                sk.length(upper, shoulder, elbow, az, arm.x, made: self.arm.x, gain: gain)
+                sk.length(lower, elbow, hand, az, arm.y, made: self.arm.y, gain: gain)
+            } else {
+                sk.length(upper, shoulder, elbow, az, arm.x, gain: gain)
+                sk.length(lower, elbow, hand, az, arm.y, gain: gain)
+            }
             if isPlayer {
                 sk.set(near ? .wristL : .wristR, shoulder, az, angleDown(elbow - shoulder) * 0.28, gain: gain)
             }

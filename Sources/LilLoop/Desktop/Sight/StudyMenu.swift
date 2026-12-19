@@ -17,7 +17,8 @@ import LoopCore
             try? await Task.sleep(for: .milliseconds(180))
             guard let self else { return }
             let previous = NSWorkspace.shared.frontmostApplication
-            let automatic = self.model.privacy.automaticPlatforms == true
+            // Without 화면 기록 chosen, the one window is picked in the system's picker.
+            let automatic = self.model.privacy.automaticPlatforms == true && self.model.privacy.reader == .screen
             let target = automatic ? self.director.study.frontWindow() : nil
             if automatic && target == nil {
                 self.model.lastWindowStudy =

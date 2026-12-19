@@ -43,11 +43,25 @@ package struct AppRule: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// How the inside of windows is read for footholds.
+///
+/// 사용자 결정(2026-12-20): 기본은 손쉬운 사용이다. 화면 기록 표시가 켜지지 않고
+/// 창을 찍어 분석하지 않아 배터리를 덜 쓴다. 화면 기록은 그림으로만 그린 카드,
+/// 사진, 캔버스까지 찾고 싶을 때 고른다.
+package enum PlatformReader: String, Codable, Sendable, CaseIterable {
+    /// Each app is asked where its controls and lines of writing are.
+    case access
+    /// Each window is captured and measured, which finds drawn shapes too.
+    case screen
+}
+
 package struct Monitoring: Codable, Equatable, Sendable {
     package var recordTime = false
     package var readGeometry = false
     /// Opt-in only. Missing in earlier saves and never implied by AX access.
     package var automaticPlatforms: Bool?
+    /// Missing in earlier saves, which then read with Accessibility.
+    package var platformReader: PlatformReader?
     package var paused = false
     package var rules: [AppRule] = []
     package var allowanceMinutes = 60
@@ -65,6 +79,8 @@ package struct Monitoring: Codable, Equatable, Sendable {
     package var wantsGeometry: Bool {
         !paused && readGeometry && rules.contains { !$0.excluded && $0.useGeometry }
     }
+    /// What automatic platforms read with.
+    package var reader: PlatformReader { platformReader ?? .access }
 
     package func permission(for appID: String, trusted: Bool, visible: Bool) -> Permission? {
         guard !paused, !appID.isEmpty,

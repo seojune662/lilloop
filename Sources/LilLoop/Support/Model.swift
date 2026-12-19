@@ -76,14 +76,20 @@ final class Model {
     var boxStatus: String?
     var detectedWindows = 0
     var detectedElements = 0
+    /// The permission that reading inside windows uses is missing: 손쉬운
+    /// 사용 by default, 화면 기록 when that was chosen or one window is linked.
     var needsRecording = false
     var hasBoxes: Bool { linkedWindow || privacy.automaticPlatforms == true }
+    /// Windows are captured, not asked: 화면 기록 was chosen or one window is linked.
+    var readsScreen: Bool { linkedWindow || privacy.reader == .screen }
+    /// The name of the permission that needs, as System Settings shows it.
+    var boxPermission: String { readsScreen ? "화면 기록" : "손쉬운 사용" }
     var boxAction: String {
         if linkedWindow { return "창 연결 해제" }
         return hasBoxes ? "화면 자동 인식 끄기" : "화면 자동 인식 켜기"
     }
     var boxDetails: String {
-        if needsRecording { return "화면 기록 설정 열기…" }
+        if needsRecording { return "\(boxPermission) 설정 열기…" }
         if !space.usesPlatforms { return "발판 켜고 인식 위치 보기" }
         return "인식한 위치 보기"
     }

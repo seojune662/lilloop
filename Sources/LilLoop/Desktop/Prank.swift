@@ -410,9 +410,11 @@ private enum Wheel {
             )
         }
         // Pictures only for a player who lets the app look at windows, and
-        // only with a way to scroll what is found in them.
+        // only with a way to scroll what is found in them. Reading windows
+        // through Accessibility (the default) takes no pictures here either.
         let sight =
-            director.model.privacy.automaticPlatforms == true && CGPreflightScreenCaptureAccess() && Wheel.available
+            director.model.privacy.automaticPlatforms == true && director.model.privacy.reader == .screen
+            && CGPreflightScreenCaptureAccess() && Wheel.available
         let boxesToPicture = targets.map(\.box)
         let worker = Task.detached(priority: .utility) {
             asked.map { job in (job.number, job.pid, BarReader.bars(pid: job.pid, window: job.window, points: job.points)) }

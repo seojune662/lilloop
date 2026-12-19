@@ -525,9 +525,44 @@ enum FootballModel {
             case "UpLeg": return side(.thighL, .thighR)
             case "Leg": return side(.calfL, .calfR)
             case "Foot", "ToeBase", "Toe_End": return side(.footL, .footR)
-            default: return part.hasPrefix("Hand") ? side(.handL, .handR) : nil
+            default:
+                guard part.hasPrefix("Hand") else { return nil }
+                // Each finger turns at its knuckle on the spare bone the
+                // rig curls it with (FootballCast.fingers), and the thumb
+                // at its root on the last one.
+                let fingers = near ? FootballCast.Spare.fingersL : FootballCast.Spare.fingersR
+                if let group = fingerGroups.firstIndex(where: { $0.contains { part.hasPrefix("Hand" + $0) } }) {
+                    return fingers[group]
+                }
+                return part.hasPrefix("HandThumb") ? fingers[3] : side(.handL, .handR)
             }
         }
+    }
+
+    /// The fingers our rig curls as one: index, middle, and the last two together.
+    static let fingerGroups = [["Index"], ["Middle"], ["Ring", "Pinky"]]
+
+    /// Where the model's knuckles are in its hand's own axes (`hand`):
+    /// one for each of `fingerGroups` and last the thumb's root, the near
+    /// hand's and the far one's.
+    static let knuckles: (near: [V], far: [V])? = shared.flatMap { model in
+        var sides = [[V]]()
+        for side in ["Right", "Left"] {
+            guard let wrist = at(model, side + "Hand"), let knuckle = at(model, side + "HandMiddle1"),
+                let hand = hand(model, side, wrist: wrist, knuckle: knuckle)
+            else { return nil }
+            var points = [V]()
+            for group in fingerGroups {
+                let roots = group.compactMap { at(model, side + "Hand" + $0 + "1") }
+                guard roots.count == group.count else { return nil }
+                let root = roots.reduce(V.zero, +) / Float(roots.count)
+                points.append(hand.frame.transpose * (root - wrist))
+            }
+            guard let thumb = at(model, side + "HandThumb1") else { return nil }
+            points.append(hand.frame.transpose * (thumb - wrist))
+            sides.append(points)
+        }
+        return (sides[0], sides[1])
     }
 
     /// Where each of our bones is on the model. Limbs are drawn out to the
@@ -560,15 +595,51 @@ enum FootballModel {
             func made(_ bone: Bone) -> Float { rests[bone.rawValue] }
             let arm: Bone = near ? .armL : .armR, elbowBone: Bone = near ? .elbowL : .elbowR
             let thigh: Bone = near ? .thighL : .thighR, calf: Bone = near ? .calfL : .calfR
-            place[arm] = .segment(shoulder, elbow, made: made(arm))
-            place[elbowBone] = .segment(elbow, wrist, made: made(elbowBone))
-            place[near ? .handL : .handR] = .segment(wrist, knuckle, made: nil)
+            // An arm drawn out to the rig's length is drawn that much
+            // thicker too, or it reads as a long, thin alien's.
+            for (bone, segment) in [(arm, BoneOnModel.segment(shoulder, elbow, made: made(arm))),
+                                    (elbowBone, BoneOnModel.segment(elbow, wrist, made: made(elbowBone)))] {
+                var segment = segment
+                segment.girth = max(1, segment.stretch).squareRoot()
+                place[bone] = segment
+            }
+            let palm = hand(model, side, wrist: wrist, knuckle: knuckle) ?? .segment(wrist, knuckle, made: nil)
+            place[near ? .handL : .handR] = palm
+            let fingers = near ? FootballCast.Spare.fingersL : FootballCast.Spare.fingersR
+            for (group, names) in fingerGroups.enumerated() {
+                let roots = names.compactMap { at(model, side + "Hand" + $0 + "1") }
+                guard roots.count == names.count else { continue }
+                place[fingers[group]] = BoneOnModel(anchor: roots.reduce(V.zero, +) / Float(roots.count), frame: palm.frame)
+            }
+            if let thumb = at(model, side + "HandThumb1") { place[fingers[3]] = BoneOnModel(anchor: thumb, frame: palm.frame) }
             place[thigh] = .segment(hip, knee, made: made(thigh))
             place[calf] = .segment(knee, ankle, made: made(calf))
             place[near ? .footL : .footR] = BoneOnModel(anchor: ankle)
         }
         return place
     }
+
+    /// The model's hand as our rig holds a hand (MixamoBinding.hand).
+    static func hand(_ model: RiggedModel, _ side: String, wrist: V, knuckle: V) -> BoneOnModel? {
+        MixamoBinding.hand(model, side, wrist: wrist, knuckle: knuckle)
+    }
+
+    /// Upper arm and forearm on the model, the two sides' mean.
+    static func arm(_ model: RiggedModel) -> UV? {
+        var sum = UV.zero
+        for side in ["Right", "Left"] {
+            guard let shoulder = at(model, side + "Arm"), let elbow = at(model, side + "ForeArm"),
+                let wrist = at(model, side + "Hand")
+            else { return nil }
+            sum += UV(simd_distance(shoulder, elbow), simd_distance(elbow, wrist)) / 2
+        }
+        return sum
+    }
+
+    /// The model's collarbones carry half of each sleeve and of the
+    /// deltoid under it; what hangs round the upper arm goes with the arm
+    /// (MixamoBinding.shouldered).
+    static func shouldered(_ model: RiggedModel) -> RiggedModel { MixamoBinding.shouldered(model) }
 
     /// What each point is made of, read from its colour and what it
     /// follows: a lacquered helmet with a glass visor, skin, the knit of

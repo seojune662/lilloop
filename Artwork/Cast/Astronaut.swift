@@ -464,7 +464,20 @@ struct AstronautCast: CastMember {
         return inks.paint(i.rawValue, on: paint + 2, gloss: gloss, glow: glow, light: light).finished(kind)
     }
 
+    /// With Tripo's astronaut (CastFigure) the rig takes the model's shoulders and head.
+    func tune(_ study: inout Biped.Study) { CastFigure.tune(&study, .astronaut) }
+
     func build(_ mesh: inout Skin, paint: Int) {
+        if let whole = CastFigure.whole(.astronaut) {
+            // The whole model wears the suit, helmet, gloves, boots and
+            // pack; the staff, flag, spanner, jets, puffs, the screen that
+            // lights on a forearm and the sample kit stay ours.
+            props(&mesh, paint)
+            screens(&mesh, paint)
+            buildIndividuality(&mesh, page: paint + 3)
+            CastFigure.dress(&mesh, whole, rest: Biped(.astronaut).pose(LiveMotion(), view: .wall))
+            return
+        }
         mesh.remove([
             .head, .neck, .trunk, .pelvis, .armL, .armR, .elbowL, .elbowR, .handL, .handR, .thighL, .thighR, .calfL,
             .calfR, .footL, .footR,
@@ -796,6 +809,18 @@ struct AstronautCast: CastMember {
         mesh.ball(Part.mast, Self.ink(.orange, on: paint, gloss: 0.5), at: V(0, 0.104, 0), radii: V(repeating: 0.0095), rings: 6, sides: 10)
     }
 
+    /// The lit screen over a forearm's panel, on a bone of its own.
+    private func screen(_ mesh: inout Skin, _ paint: Int, _ side: Float) {
+        let lit = Self.area(Marks.screen, of: Marks.side)
+        mesh.card(
+            side > 0 ? Part.screenL : Part.screenR, page: paint + 1, from: lit.min, to: lit.max, size: UV(0.036, 0.05),
+            rot: side > 0 ? eye3 : ry(.pi), glow: 1)
+    }
+
+    private func screens(_ mesh: inout Skin, _ paint: Int) {
+        for side: Float in [1, -1] { screen(&mesh, paint, side) }
+    }
+
     private func arm(_ mesh: inout Skin, _ paint: Int, _ side: Float) {
         let near = side > 0
         let upper: Bone = near ? .armL : .armR, fore: Bone = near ? .elbowL : .elbowR
@@ -848,10 +873,7 @@ struct AstronautCast: CastMember {
         mesh.card(
             fore, page: paint + 1, from: asleep.min, to: asleep.max, at: V(0, -0.098, side * 0.0497),
             size: UV(0.036, 0.05), rot: facing, gloss: 0.5)
-        let lit = Self.area(Marks.screen, of: Marks.side)
-        mesh.card(
-            near ? Part.screenL : Part.screenR, page: paint + 1, from: lit.min, to: lit.max, size: UV(0.036, 0.05),
-            rot: facing, glow: 1)
+        screen(&mesh, paint, side)
 
         // The glove: a cuff, a palm, four fingers a little curled and a
         // thumb ahead of them. The palm is toward the body.
@@ -1786,7 +1808,9 @@ extension AstronautCast {
     ])
     func pages() -> [CGImage] {
         let cloth = FieldCloth.thermal.page ?? Self.inks.page()
-        return individualityBasePages() + [Self.individualityColors.page(), cloth].compactMap { $0 }
+        // Tripo's astronaut's texture comes last (CastFigure.dress).
+        return individualityBasePages() + [Self.individualityColors.page(), cloth, CastFigure.whole(.astronaut)?.page]
+            .compactMap { $0 }
     }
 
     /// The same mineral appears on the exposed face of the rock and the small

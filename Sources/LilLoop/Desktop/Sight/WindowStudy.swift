@@ -22,6 +22,7 @@ import LoopCore
     /// choice. Never switch apps or fall through an excluded front window.
     func frontWindow() -> WindowStack.Box? {
         guard let d = director, let yard = d.field, d.model.privacy.automaticPlatforms == true,
+            d.model.privacy.reader == .screen,
             !d.model.privacy.paused, d.model.prefs.showCompanion, d.model.setup == nil,
             CGPreflightScreenCaptureAccess()
         else { return nil }

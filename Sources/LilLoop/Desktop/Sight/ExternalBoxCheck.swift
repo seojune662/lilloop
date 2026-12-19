@@ -121,6 +121,8 @@ import LoopCore
         try await place(lower, over: second)
         try check(d.landing == nil && session.count == 0, "same app's second window stays private")
         session.stop()
+        // This check is about captured windows; Accessibility is the default.
+        model.set(\Monitoring.platformReader, .screen)
         model.set(\Monitoring.automaticPlatforms, true)
         // Restore only persisted profile data, with a brand-new owner of
         // an empty cache. No live filter is transferred to this session.

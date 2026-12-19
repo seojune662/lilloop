@@ -23,6 +23,7 @@ struct SiameseCast: CastMember {
         ]
         // A whip of a tail, as thin as the one photographed.
         study.tailRadius = 0.026
+        QuadrupedFigure.tune(.siamese, &study)
     }
 
     // MARK: Paint
@@ -40,6 +41,15 @@ struct SiameseCast: CastMember {
     // MARK: Parts
 
     func build(_ mesh: inout Skin, paint: Int) {
+        if let figure = QuadrupedFigure.loaded(.siamese) {
+            // The model is the whole cat; only the things of its turns are made here.
+            buildToys(&mesh, paint: paint)
+            buildIndividuality(&mesh, page: paint + 1)
+            QuadrupedFigure.bind(&mesh, figure, page: paint + 2)
+            AnimalKeepsakes.recordPaws(mesh, actor: .siamese)
+            AnimalContact.record(mesh, actor: .siamese, bones: [.armL, .armR, .elbowL, .elbowR])
+            return
+        }
         mesh.remove([.head, .earL, .earR, .thighL, .thighR])
         // The hind thighs again, as the rig makes them but painted from
         // further forward on the photograph: its own reach back into the
@@ -51,28 +61,7 @@ struct SiameseCast: CastMember {
                 depth: 0.84)
         }
         AnimalCoat.grow(&mesh, actor: .siamese, bones: [.thighL, .thighR])
-        for bone in Part.marks {
-            mesh.card(
-                bone, page: paint, from: Atlas.mark.uv(0, 0), to: Atlas.mark.uv(1, 1), size: UV(0.1, 0.2),
-                light: 1.1)
-        }
-        mesh.card(
-            Part.feather, page: paint, from: Atlas.feather.uv(0, 0), to: Atlas.feather.uv(1, 1), size: UV(0.105, 0.28),
-            light: 1.05)
-        // A toy mouse of grey felt, with a cord for a tail. Its nose is at +x.
-        let felt = Atlas.swatch(.felt, on: paint), pink = Atlas.swatch(.pink, on: paint)
-        mesh.ball(Part.mouse, felt, radii: V(0.08, 0.046, 0.05), rings: 8, sides: 12)
-        mesh.ball(Part.mouse, felt, at: V(0.062, -0.008, 0), radii: V(0.042, 0.03, 0.032), rings: 8, sides: 12)
-        mesh.ball(Part.mouse, pink, at: V(0.103, -0.01, 0), radii: V(0.011, 0.011, 0.012), rings: 6, sides: 8)
-        for z: Float in [1, -1] {
-            mesh.ball(Part.mouse, pink, at: V(0.036, 0.044, z * 0.03), radii: V(0.008, 0.027, 0.024), rings: 6, sides: 10)
-            mesh.ball(
-                Part.mouse, Atlas.swatch(.leather, on: paint, gloss: 0.6), at: V(0.074, 0.008, z * 0.025),
-                radii: V(repeating: 0.007), rings: 5, sides: 8)
-        }
-        for (i, bone) in Part.cord.enumerated() {
-            mesh.rod(bone, pink, from: .zero, to: V(0, -MouseCord.length(i), 0), radius: MouseCord.radius, sides: 6)
-        }
+        buildToys(&mesh, paint: paint)
         Shape.head.add(to: &mesh, .head, page: paint, cell: Atlas.head, rows: 48, sides: 56)
         FelinePortrait.fur(&mesh, actor: .siamese, page: paint + 2)
         FelinePortrait.paws(&mesh, actor: .siamese, page: paint + 5)
@@ -116,6 +105,32 @@ struct SiameseCast: CastMember {
         QuadrupedFinish.compact(&mesh)
         AnimalKeepsakes.recordPaws(mesh, actor: .siamese)
         AnimalContact.record(mesh, actor: .siamese, bones: [.armL, .armR, .elbowL, .elbowR])
+    }
+
+    /// The scratch marks, the feather and the felt mouse on its cord.
+    private func buildToys(_ mesh: inout Skin, paint: Int) {
+        for bone in Part.marks {
+            mesh.card(
+                bone, page: paint, from: Atlas.mark.uv(0, 0), to: Atlas.mark.uv(1, 1), size: UV(0.1, 0.2),
+                light: 1.1)
+        }
+        mesh.card(
+            Part.feather, page: paint, from: Atlas.feather.uv(0, 0), to: Atlas.feather.uv(1, 1), size: UV(0.105, 0.28),
+            light: 1.05)
+        // A toy mouse of grey felt, with a cord for a tail. Its nose is at +x.
+        let felt = Atlas.swatch(.felt, on: paint), pink = Atlas.swatch(.pink, on: paint)
+        mesh.ball(Part.mouse, felt, radii: V(0.08, 0.046, 0.05), rings: 8, sides: 12)
+        mesh.ball(Part.mouse, felt, at: V(0.062, -0.008, 0), radii: V(0.042, 0.03, 0.032), rings: 8, sides: 12)
+        mesh.ball(Part.mouse, pink, at: V(0.103, -0.01, 0), radii: V(0.011, 0.011, 0.012), rings: 6, sides: 8)
+        for z: Float in [1, -1] {
+            mesh.ball(Part.mouse, pink, at: V(0.036, 0.044, z * 0.03), radii: V(0.008, 0.027, 0.024), rings: 6, sides: 10)
+            mesh.ball(
+                Part.mouse, Atlas.swatch(.leather, on: paint, gloss: 0.6), at: V(0.074, 0.008, z * 0.025),
+                radii: V(repeating: 0.007), rings: 5, sides: 8)
+        }
+        for (i, bone) in Part.cord.enumerated() {
+            mesh.rod(bone, pink, from: .zero, to: V(0, -MouseCord.length(i), 0), radius: MouseCord.radius, sides: 6)
+        }
     }
 
     // MARK: Motion
@@ -371,7 +386,9 @@ extension SiameseCast {
             let back = mix3(mix3(behind, overEye, draw), mix3(overEye, atMouth, draw), draw)
             spot = p < 0.62 ? there : back
         }
-        let goal = sk.point(.head, spot)
+        // A whole model's face is its own: the paw goes as far from its lips.
+        let own = QuadrupedFigure.lips(.siamese).map { $0 - V(0.2, -0.06, 0) * k } ?? .zero
+        let goal = sk.point(.head, spot + own)
         let toe = mix3(rest, goal, up) + V(0.06, 0.02, 0) * sin(up * .pi)
         let shoulder = sk.origin(leg.arm)
         let reach = simd_normalize(toe - shoulder + V(0, 0.12, -side * 0.08))
@@ -534,7 +551,7 @@ extension SiameseCast {
         let watch = take.span(0.3, Pounce.launch, soft: 0.2)
         let carry = take.span(Pounce.pick + 0.1, drop + 0.5, soft: 0.3)
         let k = Shape.scale
-        let lips = V(0.2, -0.06, 0) * k
+        let lips = QuadrupedFigure.lips(.siamese) ?? V(0.2, -0.06, 0) * k
         sk.liftHead(by: V(0.03, -0.02, 0) * watch + V(-0.02, 0.03, 0) * carry)
         sk.turnHead(rz(-0.22 * watch - 0.55 * bite + 0.38 * carry))
         // The mouth goes down to the mouse as far as the neck allows.
@@ -1290,7 +1307,11 @@ extension SiameseCast {
         0xE6C992, 0x426B73, 0x70AEB3, 0x628A41, 0xAC753E, 0xF3EFE0, 0x4D392C, 0xCF7861,
         0xC59A48, 0xF0D68D, 0x805B27, 0x24272A, 0xC9C9BD, 0x6D7173, 0xEEE0B9, 0x3A3327,
     ])
-    func pages() -> [CGImage] { individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + FelinePortrait.pages(.siamese) + QuadrupedFinish.pages(.siamese) }
+    func pages() -> [CGImage] {
+        let own = individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 }
+        if let figure = QuadrupedFigure.loaded(.siamese) { return own + [figure.page] }
+        return own + FelinePortrait.pages(.siamese) + QuadrupedFinish.pages(.siamese)
+    }
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
         sk.move(

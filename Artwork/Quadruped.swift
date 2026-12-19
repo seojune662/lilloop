@@ -31,6 +31,30 @@ struct Quadruped: Rigging {
         /// radians at the top of the lift: a real cat carries the paw low
         /// with the toes back, so the hock stays low and the knee open.
         var pawTrail: Float = 0
+        /// A whole model's own stance (Cast/QuadrupedFigure.swift): how far
+        /// each knee and elbow straightens at rest (the rig's own by
+        /// animal otherwise), how far ahead of its joint each pair's toes
+        /// stand beyond where the rig puts them, its ear joints from the
+        /// head's pivot, near and far, and where the rabbit's scut is.
+        var flex: UV? = nil, toes: UV? = nil
+        var modelEars: (near: V, far: V)? = nil
+        var puff: UV? = nil
+        /// For a whole model: how low a hind knee may come over the paw's
+        /// height while walking or running; below it the heel lifts.
+        var kneeFloor: Float? = nil
+        /// For a whole model: its steps against the animal made in code
+        /// (more than 1, shorter and quicker), and how far its body comes
+        /// down as it walks against that one's (a low belly, less).
+        var cadence: Float? = nil, walkDrop: Float? = nil
+        /// For a whole model: how far its hind paws go from where they
+        /// stand toward where the animal made in code flings them in a
+        /// leap, across and down (a folded leg that cannot open all the
+        /// way without stretching its skin stays nearer its stance).
+        var hindFlight: UV? = nil
+        /// For a whole model: the hind ankle's angle sitting, the hock
+        /// laid down along the floor (otherwise it stays as it stands and
+        /// the knee is pushed up into the haunch).
+        var sitHock: Float? = nil
         var units: UV { UV(aspect, -1) * size }
         var pivot: UV { (hip + shoulder) * 0.5 }
         var tailLength: Float {
@@ -39,6 +63,8 @@ struct Quadruped: Rigging {
     }
     private let s: Study
     let actor: DesktopActor
+    /// The measures it was built with, after its cast member's corrections.
+    var study: Study { s }
     init(_ actor: DesktopActor) {
         self.actor = actor
         var a = Study(
@@ -322,10 +348,14 @@ struct Quadruped: Rigging {
         AnimalCoat.grow(&mesh, actor: actor, bones: Set(Bone.cloth + Bone.tail + limbs))
     }
 
-    func pose(_ m: LiveMotion, view: SurfaceView) -> Skeleton {
+    func pose(_ given: LiveMotion, view: SurfaceView) -> Skeleton {
+        // A model's own steps: shorter and more of them over the same
+        // ground, so a planted paw still keeps still on it.
+        var m = given
+        if let cadence = s.cadence { m.stride *= CGFloat(cadence) }
         let d = Drive(m, run: s.speed)
         var sk = Skeleton(m, view: view)
-        let stride = s.step * (0.69 + 0.31 * d.run)
+        let stride = s.step * (0.69 + 0.31 * d.run) / (s.cadence ?? 1)
         let drive = d.pace * (1 - d.air) * (1 - d.grip)
         let gallop = actor == .rabbit ? Float(1) : ease((d.run - 0.41) / 0.58)
         // A walking cat glides: its back hardly rises and falls.
@@ -362,7 +392,7 @@ struct Quadruped: Rigging {
         let arch = Spine(half: 0.5 * (s.shoulder.x - s.hip.x) * s.units.x, bend: fold)
         let sag = arch.point(arch.half).y
         let rootHeight =
-            s.size * (1 - s.pivot.y) - 0.025 - drive * mixf(actor.isCat ? 0.02 : 0.052, 0.038, gallop) + bob
+            s.size * (1 - s.pivot.y) - 0.025 - drive * mixf(actor.isCat ? 0.02 : 0.052, 0.038, gallop) * (s.walkDrop ?? 1) + bob
             - d.load * 0.131
             + d.breath * 0.005
         let weight = UV(0.052 * sit + 0.043 * d.touch, -0.5 * drop * sit - 0.035 * bow)
@@ -395,7 +425,18 @@ struct Quadruped: Rigging {
         let glance = actor == .tabby ? d.headLead + (d.yaw - d.headLead) * d.facing : d.yaw
         let skull = rz(carried * 0.48 + aim + 0.027 * sin(d.phase * 2) * drive) * ry(-glance) * rx(0.04 * d.dtail)
         sk.set(.head, point3(head), rot: skull)
-        if let ear = ears {
+        if let made = s.modelEars {
+            // A model's ears stand where it has them on its skull, and turn
+            // as the rig turns its own, without their resting lean.
+            for near in [true, false] {
+                let sign: Float = near ? 1 : -1
+                let base = point3(head) + skull * (near ? made.near : made.far)
+                let restless = pow(sat(0.51 + 0.49 * sin(d.t * 2.73 + 1.2 * sign)), 11)
+                let late = 0.26 * max(0, d.load) + 0.21 * d.wobble + (actor == .rabbit ? 0.11 * sin(d.phase - 1.1) * drive : 0)
+                let angle = 0.23 * drive + 0.131 * d.stretch * d.air + 0.121 * restless + late
+                sk.set(near ? .earL : .earR, base, rot: skull * rz(angle), gain: near ? 1 : 0.946)
+            }
+        } else if let ear = ears {
             for near in [true, false] {
                 let sign: Float = near ? 1 : -1
                 let y = sign * ear.spread
@@ -410,7 +451,7 @@ struct Quadruped: Rigging {
             }
         }
         sk.length(.neck, shoulder, head, 0, simd_length((s.ear - s.shoulder) * s.units))
-        if actor == .rabbit { sk.set(.tail0, place(xy(0.073, 0.522)), 0) }
+        if actor == .rabbit { sk.set(.tail0, place(s.puff ?? xy(0.073, 0.522)), 0) }
         if let first = s.tail.first {
             var last = point3(place(s.tailRoot ?? first))
             for (i, bone) in Bone.tail.enumerated() {
@@ -478,15 +519,19 @@ struct Quadruped: Rigging {
                     d.cycles + (near ? 0 : 0.145) + (front ? 0 : 0.48), duty: duty, span: stride, rise: rise)
                 let footstep = Footfall(from: walk, to: bound, amount: gallop)
                 let rest = (front ? s.shoulder.x - s.pivot.x : s.hip.x - s.pivot.x) * s.units.x
-                let center = rest * (0.6 + 0.4 * d.stance) + side * 0.029 * (1 - drive)
+                let own = s.toes.map { front ? $0.x : $0.y } ?? 0
+                let center = (rest + own) * (0.6 + 0.4 * d.stance) + side * 0.029 * (1 - drive)
                 var toe = UV(center + drive * footstep.offset, footHeight + footstep.height * drive)
                 let high = d.stretch
                 let extent = (0.167 + 0.087 * high) * (0.66 + 0.39 * d.run) + side * d.lead * 0.051
-                let flying =
+                var flying =
                     rootJoint
                     + UV(
                         sign * extent + high * 0.089,
                         -0.168 + sign * high * 0.128 + 0.041 * side * d.lead + 0.046 * (1 - d.stance))
+                if !front, let k = s.hindFlight {
+                    flying = UV(mixf(center, flying.x, k.x), mixf(footHeight, flying.y, k.y))
+                }
                 toe = mix2(toe, flying, d.air)
                 let cycle = sin(d.phase + (near ? 0 : Float.pi))
                 let target = near ? d.hand : d.other
@@ -519,7 +564,20 @@ struct Quadruped: Rigging {
                     }
                     toe.x += 0.021 * sit
                 } else {
-                    toe.x = mixf(toe.x, hip.x + 0.11 + side * 0.022, sit)
+                    var reach: Float = 0.11
+                    if let hock = s.sitHock {
+                        // A model sits on its hocks: the thigh forward and
+                        // a little down from the hip, the shank back down to
+                        // the hock on the floor, the foot ahead of it, so
+                        // the haunch folds round the leg instead of the knee
+                        // being pushed up through it.
+                        let ankleY = footHeight + l.z * cos(hock)
+                        let kneeY = mixf(ankleY, hip.y, 0.45)
+                        let ahead = sqrt(max(0, l.x * l.x - (hip.y - kneeY) * (hip.y - kneeY)))
+                        let back = sqrt(max(0, l.y * l.y - (kneeY - ankleY) * (kneeY - ankleY)))
+                        reach = ahead - back + l.z * sin(hock)
+                    }
+                    toe.x = mixf(toe.x, hip.x + reach + side * 0.022, sit)
                 }
                 // A compressed hind leg folds at the hock. Keep the
                 // ankle below its pole during transfer to the flight arc.
@@ -536,14 +594,28 @@ struct Quadruped: Rigging {
                     ? (front ? 1.25 * min(0, footstep.toe) + 0.3 * max(0, footstep.toe)
                         : 0.42 * footstep.toe)
                     : (front ? 0.38 : 0.34) * footstep.toe
-                let ankleAngle =
+                var ankleAngle =
                     front
                     ? (s.ankles?.x ?? 0.072) + swing * drive + 0.71 * pull
                     : (s.ankles?.y ?? 0.26) + (swing - s.pawTrail * footstep.airborne) * drive + 0.56 * pull
-                let ankle = toe - turned(xy(0, -l.z), ankleAngle)
-                let bent = Skeleton.hinge(rootJoint, ankle, l.x, l.y, front ? -1 : 1)
+                if !front, let hock = s.sitHock { ankleAngle = mixf(ankleAngle, hock, sit) }
+                var ankle = toe - turned(xy(0, -l.z), ankleAngle)
+                var bent = Skeleton.hinge(rootJoint, ankle, l.x, l.y, front ? -1 : 1)
+                if !front, let floor = s.kneeFloor {
+                    // A model's long hind leg, folded under a low hip: as the
+                    // paw goes back under the hip the knee would go down to
+                    // the floor. The heel comes up off it instead, as a
+                    // rabbit's does when it pushes off; the toe stays put.
+                    var angle = ankleAngle
+                    let lowest = (floor + footHeight) * (1 - sit)
+                    for _ in 0..<10 where bent.y < lowest {
+                        angle -= 0.12
+                        ankle = toe - turned(xy(0, -l.z), angle)
+                        bent = Skeleton.hinge(rootJoint, ankle, l.x, l.y, 1)
+                    }
+                }
                 let straight = mix2(rootJoint, ankle, l.x / max(0.001, l.x + l.y))
-                let flex: Float
+                var flex: Float
                 switch actor {
                 case .panda: flex = front ? 0.91 : 0.65
                 case .rabbit: flex = front ? 0.66 : 0.18
@@ -551,6 +623,7 @@ struct Quadruped: Rigging {
                 case .fox: flex = front ? 0.83 : 0.37
                 default: flex = front ? 0.76 : 0.40
                 }
+                if let made = s.flex { flex = front ? made.x : made.y }
                 let knee = mix2(bent, straight, flex * repose)
                 let thigh: Bone = front ? (near ? .armL : .armR) : (near ? .thighL : .thighR)
                 let calf: Bone = front ? (near ? .elbowL : .elbowR) : (near ? .calfL : .calfR)

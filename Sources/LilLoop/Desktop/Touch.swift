@@ -332,7 +332,7 @@ extension Director {
                     model.hasBoxes || (!model.privacy.paused && model.windowStudyStatus == nil)
             }
             if model.hasBoxes, !model.privacy.paused, model.prefs.showCompanion {
-                item(model.needsRecording ? "화면 기록 설정 열기…" : "밟을 수 있는 곳 보기") { $0.model.onBoxDetails?() }
+                item(model.needsRecording ? model.boxDetails : "밟을 수 있는 곳 보기") { $0.model.onBoxDetails?() }
             }
         }
         if full {

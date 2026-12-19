@@ -264,7 +264,8 @@ private struct DesktopPane: View {
                         Button("창 연결 해제", action: action)
                     } else {
                         line(
-                            "창 안의 글자와 버튼도 밟기", "화면 기록 권한으로 보이는 창의 글줄, 버튼, 카드를 발판으로 씁니다.",
+                            "창 안의 글자와 버튼도 밟기",
+                            "보이는 창의 글줄과 버튼을 발판으로 씁니다. 읽는 방법은 ‘개인정보 보호’에서 고릅니다.",
                             Binding(get: { model.hasBoxes }, set: { on in if on != model.hasBoxes { action() } })
                         )
                         .disabled(
@@ -275,7 +276,7 @@ private struct DesktopPane: View {
                     }
                     if let status = model.detectionStatus {
                         if !model.privacy.paused, model.prefs.showCompanion, let show = model.onBoxDetails {
-                            Button(model.needsRecording ? "화면 기록 설정 열기…" : "밟을 수 있는 곳 보기", action: show)
+                            Button(model.needsRecording ? model.boxDetails : "밟을 수 있는 곳 보기", action: show)
                         }
                         Text(status).caption().fixedSize(horizontal: false, vertical: true)
                     }

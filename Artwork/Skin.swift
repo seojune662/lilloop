@@ -50,6 +50,20 @@ struct Skeleton {
     var frame = V.zero
     /// The made length of each limb segment, as the rig last gave it.
     var rests = [Float](repeating: 0, count: Bone.allCases.count)
+    /// Where a segment's mesh is shorter than its length in `rests` (a
+    /// whole model's arm drawn out to the rig's for a grip), the mesh's
+    /// own length. Empty, or 0 for a bone, when the two are the same.
+    var made: [Float] = []
+    /// How long a segment's mesh is when not drawn out.
+    func madeLength(_ bone: Bone) -> Float {
+        let i = bone.rawValue
+        return i < made.count && made[i] > 0.0001 ? made[i] : rests[i]
+    }
+    /// How far to draw a segment's mesh out to make it `length` long.
+    func drawn(_ bone: Bone, _ length: Float) -> Float {
+        let i = bone.rawValue
+        return i < made.count && made[i] > 0.0001 ? length / made[i] : 1
+    }
     init(_ motion: LiveMotion, view: SurfaceView = .wall) {
         self.view = ry(-Float(motion.heading))
         if view == .floor {
@@ -74,6 +88,21 @@ struct Skeleton {
         rests[bone.rawValue] = rest
         set(bone, a, z, angleDown(d), span: max(0.52, min(1.20, simd_length(d) / max(0.001, rest))), gain: gain)
     }
+    /// The same for a segment whose mesh is `made` long: drawn out to
+    /// `rest` and on to `b`, and as much thicker as `girth` says.
+    mutating func length(_ bone: Bone, _ a: UV, _ b: UV, _ z: Float, _ rest: Float, made mesh: Float, gain: Float = 1) {
+        let d = b - a
+        rests[bone.rawValue] = rest
+        if made.isEmpty { made = [Float](repeating: 0, count: Bone.allCases.count) }
+        made[bone.rawValue] = mesh
+        let span = max(0.52, min(1.7, simd_length(d) / max(0.001, mesh)))
+        let thick = Self.girth(span)
+        set(bone, point3(a, z), rot: rz(angleDown(d)), scale: V(thick, span, thick), gain: gain)
+    }
+    /// How much thicker a whole model's limb is drawn as it is drawn out
+    /// longer than it was made, so that it does not read as a long, thin
+    /// alien's: as the root of how much longer, and never thinner.
+    static func girth(_ span: Float) -> Float { max(1, span).squareRoot() }
     /// Two-link inverse kinematics with an explicit knee or elbow pole.
     /// `give` is the last share of the reach taken up asymptotically: past
     /// where it begins (a bend of 30° at the usual 3.5%, 10° at 0.4%) the

@@ -101,6 +101,8 @@ struct FoxCast: CastMember {
     /// axes (across from the inner corner to the outer, up, and out along
     /// the line of sight). The far one is its mirror image.
     private static let eyeRadius: Float = 0.0175, headSize: Float = 1.12
+    /// The head as it is drawn: the model's at its own size.
+    private static var drawnHead: Float { QuadrupedFigure.loaded(.fox) == nil ? headSize : 1 }
     private static let socket: (at: V, axes: Rotation) = {
         let x: Float = 0.151, angle: Float = 0.98
         let surface = ring(skull, at: x).at(angle)
@@ -516,7 +518,18 @@ struct FoxCast: CastMember {
         }
     }
 
+    func tune(_ study: inout Quadruped.Study) { QuadrupedFigure.tune(.fox, &study) }
+
     func build(_ mesh: inout Skin, paint: Int) {
+        if let figure = QuadrupedFigure.loaded(.fox) {
+            // The model is the whole fox; only the things of its turns are made here.
+            buildToys(&mesh, paint: paint)
+            buildIndividuality(&mesh, page: paint + 1)
+            QuadrupedFigure.bind(&mesh, figure, page: paint + 2)
+            AnimalKeepsakes.recordPaws(mesh, actor: .fox)
+            AnimalContact.record(mesh, actor: .fox, bones: Set(Bone.cloth + Bone.tail))
+            return
+        }
         mesh.remove([.head, .earL, .earR])
         Self.loft(&mesh, .head, page: paint, Self.skull, picture: Sheet.head, rows: 52, sides: 56)
         FelinePortrait.fur(&mesh, actor: .fox, page: paint + 2)
@@ -554,30 +567,7 @@ struct FoxCast: CastMember {
         mesh.ball(
             Self.tongue, Self.ink(.tongue, on: paint, gloss: 0.35), at: V(0.046, 0, 0), radii: V(0.050, 0.0050, 0.0140),
             rings: 6, sides: 10)
-        // A toy mouse of blue felt, its nose along x.
-        let felt = Self.ink(.toy, on: paint), pink = Self.ink(.toyPink, on: paint)
-        mesh.ball(Self.toy, felt, radii: V(0.058, 0.037, 0.037), rings: 8, sides: 12)
-        mesh.ball(Self.toy, pink, at: V(0.056, 0.002, 0), radii: V(0.011, 0.010, 0.010), rings: 5, sides: 8)
-        for side: Float in [1, -1] {
-            mesh.ball(
-                Self.toy, pink, at: V(0.022, 0.032, 0.022 * side), radii: V(0.008, 0.019, 0.017), rings: 5, sides: 8)
-            mesh.ball(
-                Self.toy, Self.ink(.nose, on: paint, gloss: 0.7), at: V(0.040, 0.014, 0.022 * side),
-                radii: V(repeating: 0.006), rings: 4, sides: 6)
-        }
-        mesh.rod(
-            Self.toy, Self.ink(.toyDark, on: paint), from: V(-0.05, 0, 0), to: V(-0.135, 0.018, 0), radius: 0.007,
-            end: 0.003, sides: 6)
-        // Clods of earth, and the spray of a sneeze.
-        for (i, bone) in Self.clods.enumerated() {
-            let k = Float(i)
-            mesh.ball(
-                bone, Self.ink(i % 2 == 0 ? .earth : .clay, on: paint),
-                radii: V(0.036 + 0.004 * sin(k), 0.027 + 0.003 * cos(2 * k), 0.031) * 0.72, rot: rz(k), rings: 5, sides: 7)
-        }
-        for bone in Self.drops {
-            mesh.ball(bone, Self.ink(.breath, on: paint, light: 1.1), radii: V(repeating: 0.017), rings: 4, sides: 6)
-        }
+        buildToys(&mesh, paint: paint)
         // Eyes, and a lid above and below each: half a shell a little
         // larger than the ball, turning about the line from corner to corner.
         for k in 0..<2 {
@@ -608,6 +598,34 @@ struct FoxCast: CastMember {
         QuadrupedFinish.compact(&mesh)
         AnimalKeepsakes.recordPaws(mesh, actor: .fox)
         AnimalContact.record(mesh, actor: .fox, bones: Set(Bone.cloth + Bone.tail))
+    }
+
+    /// The felt mouse, the clods it digs up and the spray of a sneeze.
+    private func buildToys(_ mesh: inout Skin, paint: Int) {
+        // A toy mouse of blue felt, its nose along x.
+        let felt = Self.ink(.toy, on: paint), pink = Self.ink(.toyPink, on: paint)
+        mesh.ball(Self.toy, felt, radii: V(0.058, 0.037, 0.037), rings: 8, sides: 12)
+        mesh.ball(Self.toy, pink, at: V(0.056, 0.002, 0), radii: V(0.011, 0.010, 0.010), rings: 5, sides: 8)
+        for side: Float in [1, -1] {
+            mesh.ball(
+                Self.toy, pink, at: V(0.022, 0.032, 0.022 * side), radii: V(0.008, 0.019, 0.017), rings: 5, sides: 8)
+            mesh.ball(
+                Self.toy, Self.ink(.nose, on: paint, gloss: 0.7), at: V(0.040, 0.014, 0.022 * side),
+                radii: V(repeating: 0.006), rings: 4, sides: 6)
+        }
+        mesh.rod(
+            Self.toy, Self.ink(.toyDark, on: paint), from: V(-0.05, 0, 0), to: V(-0.135, 0.018, 0), radius: 0.007,
+            end: 0.003, sides: 6)
+        // Clods of earth, and the spray of a sneeze.
+        for (i, bone) in Self.clods.enumerated() {
+            let k = Float(i)
+            mesh.ball(
+                bone, Self.ink(i % 2 == 0 ? .earth : .clay, on: paint),
+                radii: V(0.036 + 0.004 * sin(k), 0.027 + 0.003 * cos(2 * k), 0.031) * 0.72, rot: rz(k), rings: 5, sides: 7)
+        }
+        for bone in Self.drops {
+            mesh.ball(bone, Self.ink(.breath, on: paint, light: 1.1), radii: V(repeating: 0.017), rings: 4, sides: 6)
+        }
     }
 
     var grade: Grade {
@@ -668,7 +686,7 @@ struct FoxCast: CastMember {
             UV(Self.chance(glance, 3) - 0.5, Self.chance(glance, 4) - 0.5), dart)
         let look = face.look + wander * UV(0.30, 0.16)
         // The head is a little larger than the rig hangs on its neck.
-        let size = Self.headSize, whole = V(repeating: size)
+        let size = Self.drawnHead, whole = V(repeating: size)
         let pivot = sk.origin(.head)
         sk.put(.head, at: pivot, rot: sk.turn(.head), scale: size)
         for ear in [Bone.earL, .earR] {
@@ -796,8 +814,8 @@ struct FoxCast: CastMember {
         }
     }
 
-    private static func nose(_ sk: Skeleton) -> V { sk.point(.head, noseTip * headSize) }
-    private static func mouth(_ sk: Skeleton) -> V { sk.point(.head, V(0.232, -0.024, 0) * headSize) }
+    private static func nose(_ sk: Skeleton) -> V { sk.point(.head, QuadrupedFigure.nose(.fox) ?? noseTip * headSize) }
+    private static func mouth(_ sk: Skeleton) -> V { sk.point(.head, QuadrupedFigure.lips(.fox) ?? V(0.232, -0.024, 0) * headSize) }
 
     // MARK: Sniffing the air, and a sneeze
 
@@ -1159,7 +1177,11 @@ extension FoxCast {
         0x793047, 0xB75361, 0x465332, 0x6D5134, 0xAD7839, 0x815031, 0xC7A76A, 0x453428,
     ])
     private static let cacheLeaves: [Bone] = [.wingL, .wingR, .tipL, .tipR]
-    func pages() -> [CGImage] { individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + FelinePortrait.pages(.fox) + QuadrupedFinish.pages(.fox) }
+    func pages() -> [CGImage] {
+        let own = individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 }
+        if let figure = QuadrupedFigure.loaded(.fox) { return own + [figure.page] }
+        return own + FelinePortrait.pages(.fox) + QuadrupedFinish.pages(.fox)
+    }
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
         sk.move(
@@ -1219,7 +1241,7 @@ extension FoxCast {
         let bury = a.during(0.24, 0.69), sweep = a.ramp(0.63, 0.79)
         individualityLook(&sk, pitch: -0.54 * bury + 0.12 * a.during(0.81, 0.92), w: w)
         let hole = V(0.36, 0.008, side * 0.04)
-        let mouth = sk.point(.head, V(0.22, -0.028, 0))
+        let mouth = sk.point(.head, QuadrupedFigure.lips(.fox) ?? V(0.22, -0.028, 0))
         let drop = a.ramp(0.36, 0.46)
         let berryTurn = ry(a.t)
         sk.put(

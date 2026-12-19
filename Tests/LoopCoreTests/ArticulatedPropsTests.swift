@@ -101,7 +101,7 @@ struct ArticulatedPropsTests {
         }
     }
 
-    @Test func bothFootballGlovesTakeThePoleAndTheArmStillCradlesTheBall() {
+    @Test func bothFootballGlovesTakeThePoleAndTheBallStaysTuckedAgainstTheBelly() {
         let view = CGRect(x: 0, y: 0, width: 760, height: 265)
         let yard = Playground(visible: view, height: 90)
         let line = CGRect(x: 443, y: 6, width: 1, height: 227)
@@ -117,7 +117,7 @@ struct ArticulatedPropsTests {
             let started = game.play(.pole)
             #expect(started)
             var previous: Skeleton?
-            var maxReach: Float = 0, maxJump: Float = 0, maxCarry: Float = 0
+            var maxReach: Float = 0, maxJump: Float = 0, maxTuck: Float = 0
             var up = 0, down = 0
             for _ in 0..<1600 {
                 game.advance(by: PlaySimulation.step)
@@ -140,21 +140,17 @@ struct ArticulatedPropsTests {
                     let p = sk.joints[bone.rawValue].position
                     maxReach = max(maxReach, simd_distance(UV(p.x, p.y), UV(Float(target.x), Float(target.y))))
                 }
-                // The oval lies between the upper arm, the forearm and
-                // the ribs. Use the nearest point along each arm segment.
-                let ball = sk.origin(.ball)
-                func distance(_ a: Bone, _ b: Bone) -> Float {
-                    let start = sk.origin(a), span = sk.origin(b) - start
-                    let u = simd_dot(ball - start, span) / simd_length_squared(span)
-                    return simd_distance(start + span * min(1, max(0, u)), ball)
-                }
-                maxCarry = max(maxCarry, min(distance(.armR, .elbowR), distance(.elbowR, .handR)))
+                // Both gloves are on the pole, so the oval is tucked against
+                // the belly, where the body takes it as it leans and swings,
+                // not held up in the air before the chest.
+                let tucked = sk.turn(.trunk).transpose * (sk.origin(.ball) - sk.origin(.trunk))
+                maxTuck = max(maxTuck, simd_distance(tucked, V(0.113, 0.14, -0.015)))
                 #expect(simd_length(sk.basis(.ball).columns.0) > 0.99)
             }
             #expect(up > 50 && (down > 40 || game.dismounts == 1) && game.rides == 1 && !game.isOnPole)
             #expect(maxReach < 0.06)
             #expect(maxJump < 0.065)
-            #expect(maxCarry < 0.105)
+            #expect(maxTuck < 0.02)
         }
     }
 

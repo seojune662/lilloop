@@ -12,8 +12,21 @@ struct PrivacyPane: View {
     @State private var recording = CGPreflightScreenCaptureAccess()
     /// Something that is switched on cannot work without it.
     private var needsTrust: Bool {
-        model.space.meddles || model.privacy.readGeometry
+        model.space.meddles || model.privacy.readGeometry || (model.hasBoxes && !model.readsScreen)
             || model.privacy.rules.contains { $0.usesSites && !$0.excluded }
+    }
+    /// 화면 기록 is needed only when windows are captured.
+    private var needsRecording: Bool { model.hasBoxes && model.readsScreen }
+    private func choose(_ reader: PlatformReader) {
+        guard reader != model.privacy.reader else { return }
+        // Saved first: macOS may ask to quit and reopen after a grant.
+        model.set(\Monitoring.platformReader, reader)
+        if reader == .screen, !CGPreflightScreenCaptureAccess() {
+            _ = CGRequestScreenCaptureAccess()
+        } else if reader == .access, !AXIsProcessTrusted() {
+            model.requestTrust?()
+        }
+        recording = CGPreflightScreenCaptureAccess()
     }
     private func state(_ granted: Bool, needed: Bool) -> StatusTag {
         if granted { return StatusTag("허용됨", tint: .green) }
@@ -36,12 +49,12 @@ struct PrivacyPane: View {
                     }
                 } label: {
                     Text("손쉬운 사용")
-                    Text("장난 모드와, 아래에서 허용한 앱의 위치 읽기에 씁니다.")
+                    Text("장난 모드, 창 안의 글자와 버튼 찾기, 아래에서 허용한 앱의 위치 읽기에 씁니다.")
                 }
                 LabeledContent {
                     HStack {
-                        state(recording, needed: model.hasBoxes)
-                        if !recording, model.hasBoxes {
+                        state(recording, needed: needsRecording)
+                        if !recording, needsRecording {
                             Button("시스템 설정 열기…") {
                                 if let url = URL(
                                     string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
@@ -55,9 +68,9 @@ struct PrivacyPane: View {
                 } label: {
                     Text("화면 기록")
                     Text(
-                        recording || model.hasBoxes
-                            ? "‘창 안의 글자와 버튼도 밟기’에 씁니다. 허용한 뒤 앱을 다시 열어야 할 수 있습니다."
-                            : "‘창 안의 글자와 버튼도 밟기’를 켜면 macOS가 허용을 묻습니다.")
+                        recording || needsRecording
+                            ? "창 안을 화면 기록으로 읽을 때 씁니다. 허용한 뒤 앱을 다시 열어야 할 수 있습니다."
+                            : "‘읽는 방법’에서 화면 기록을 고를 때만 macOS가 허용을 묻습니다.")
                 }
             } header: {
                 Text("macOS 권한")
@@ -85,13 +98,27 @@ struct PrivacyPane: View {
                                     get: { model.hasBoxes }, set: { on in if on != model.hasBoxes { action() } })
                             ) {
                                 Text("창 안의 글자와 버튼도 밟기")
-                                Text("화면 기록 권한으로 보이는 창의 글줄, 버튼, 카드 위치를 이 Mac에서 찾습니다. 화면이나 글자 내용은 저장하거나 전송하지 않습니다.")
+                                Text("보이는 창의 글줄과 버튼 위치를 이 Mac에서 찾습니다. 화면이나 글자 내용은 저장하거나 전송하지 않습니다.")
                             }
                             .disabled(!model.hasBoxes && (model.privacy.paused || !model.prefs.showCompanion))
+                            // 사용자 결정(2026-12-20): 손쉬운 사용이 기본, 화면 기록은 고를 수 있게.
+                            if model.hasBoxes {
+                                Picker(selection: Binding(get: { model.privacy.reader }, set: { choose($0) })) {
+                                    Text("손쉬운 사용").tag(PlatformReader.access)
+                                    Text("화면 기록").tag(PlatformReader.screen)
+                                } label: {
+                                    Text("읽는 방법")
+                                    Text(
+                                        model.privacy.reader == .screen
+                                            ? "창을 찍어 재므로 그림으로만 그린 카드, 사진, 캔버스 안도 찾습니다. 배터리를 더 쓰고 화면 공유 표시가 켜집니다."
+                                            : "각 앱에 버튼과 글의 위치만 묻습니다. 화면 공유 표시가 없고 배터리를 덜 씁니다. Chrome, Slack, VS Code 같은 앱은 위치를 알려 주도록 깨우며, 그 앱이 조금 더 일합니다."
+                                    )
+                                }
+                            }
                         }
                         if let status = model.detectionStatus {
                             if !observance.paused, model.prefs.showCompanion, let show = model.onBoxDetails {
-                                Button(model.needsRecording ? "화면 기록 설정 열기…" : "밟을 수 있는 곳 보기", action: show)
+                                Button(model.needsRecording ? model.boxDetails : "밟을 수 있는 곳 보기", action: show)
                             }
                             Text(status).caption().fixedSize(horizontal: false, vertical: true)
                         } else if let single = model.onSingleWindow {

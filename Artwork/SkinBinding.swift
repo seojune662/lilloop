@@ -25,11 +25,14 @@ struct BoneOnModel {
     var anchor: V
     var frame: Rotation = eye3
     var stretch: Float = 1
+    /// How much thicker than the model's the segment is made across its
+    /// length (x and z), so that one drawn out is not also drawn thin.
+    var girth: Float = 1
 
     var bind: BindFrame {
         let shift = -(frame.transpose * anchor)
-        let x = frame.columns.0, y = frame.columns.1 * stretch, z = frame.columns.2
-        return BindFrame(x: V4(x, shift.x), y: V4(y, shift.y * stretch), z: V4(z, shift.z))
+        let x = frame.columns.0 * girth, y = frame.columns.1 * stretch, z = frame.columns.2 * girth
+        return BindFrame(x: V4(x, shift.x * girth), y: V4(y, shift.y * stretch), z: V4(z, shift.z * girth))
     }
 
     /// A segment from `start` toward `end`, as our rig lays one: its

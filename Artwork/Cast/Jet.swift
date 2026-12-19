@@ -10,11 +10,14 @@ struct JetCast: CastMember {
         case cobalt, blueShade, cream, clothShade, brass, steel, rubber, skin
         case skinShade, hair, lens, glint, orange, cyan, white, ink
         case flame, hot, smoke, red, rag, seam, bolt, gauge
+        // Graphite and teal for the turbines on Tripo's flight suit.
+        case graphite, teal, tealShade
     }
     private static let colors = Swatches([
         0x315A8C, 0x233D60, 0xDDD6C5, 0xAEA894, 0xB99560, 0xA5B0B4, 0x263746, 0xC69A7B,
         0x9D6248, 0x3D3634, 0x536B70, 0xAABCB9, 0xEB8E46, 0x64E3E6, 0xFFFAE6, 0x203950,
         0x247AC8, 0xEBFFF4, 0x7893A4, 0xD45842, 0xE9B866, 0x6691D3, 0x718D9D, 0x354D59,
+        0x3C434A, 0x2E9DA0, 0x1D5C61,
     ])
     private enum Part {
         static let pods: [Bone] = [.prop0, .prop1]
@@ -37,6 +40,20 @@ struct JetCast: CastMember {
     }
     /// The middle of the palm, on the glove's surface, in hand axes.
     private static let palm = V(0.002, -0.026, 0.0148)
+
+    /// Tripo's helmet's visor: the glass of the head (CastFigure.finishes).
+    private static func glass(_ whole: CastFigure.Whole, _ i: Int) -> Bool {
+        whole.finish[i].x == Paint.Material.glass.rawValue
+    }
+    /// The top of that visor in the middle, in the head's axes as the rig
+    /// stands: the shield over it comes down from here.
+    private static let visorHinge: V? = {
+        guard let whole = CastFigure.whole(.jet),
+            let visor = CastFigure.spot(whole, rest: Biped(.jet).pose(LiveMotion(), view: .wall), bone: .head,
+                                        keep: { i, _ in glass(whole, i) })
+        else { return nil }
+        return V(visor.centre.x, visor.high.y, 0)
+    }()
     private static func ink(_ color: Ink, _ page: Int, gloss: Float = 0, glow: Float = 0) -> Paint {
         let paint = colors.paint(color.rawValue, on: page, gloss: gloss, glow: glow)
         switch color {
@@ -56,6 +73,8 @@ struct JetCast: CastMember {
         s.floor = 0.99; s.foot = (0.31, 0.99, 0.63)
         s.large = 1.13; s.shoulderSpan = 0.103; s.thigh = 0.058; s.ankle = 0.034
         s.pace = 2.03; s.span = 0.92
+        // With Tripo's flight suit the rig takes the model's shoulders and head.
+        CastFigure.tune(&s, .jet)
     }
 
     var grade: Grade {
@@ -71,8 +90,9 @@ struct JetCast: CastMember {
     }
 
     func pages() -> [CGImage] {
+        // Tripo's flight suit's texture comes last (CastFigure.dress).
         [Self.colors.page(), Self.textile(), Self.blueprint()].compactMap { $0 } + AerialMaterials.pages(.jet)
-            + [AerialEquipment.bootPage(jet: true)].compactMap { $0 }
+            + [AerialEquipment.bootPage(jet: true), CastFigure.whole(.jet)?.page].compactMap { $0 }
     }
 
     private static func textile() -> CGImage? {
@@ -139,6 +159,22 @@ struct JetCast: CastMember {
 
     func build(_ mesh: inout Skin, paint: Int) {
         mesh.remove(Set(Bone.allCases))
+        if let whole = CastFigure.whole(.jet) {
+            // The whole model wears the flight suit and helmet; the twin
+            // turbines, the palm jets and the tools stay ours.
+            buildEngines(&mesh, paint, suit: true)
+            buildTools(&mesh, paint)
+            for side: Float in [-1, 1] { palmJet(&mesh, paint, side) }
+            let rest = Biped(.jet).pose(LiveMotion(), view: .wall)
+            if let hinge = Self.visorHinge, let place = CastFigure.place(whole, rest: rest) {
+                // A lit shield the shape of the helmet's visor, over it, on
+                // the goggles' bone: the goggles turn brings it down.
+                CastFigure.copy(&mesh, whole, place: place, from: .head, onto: Part.goggles, origin: hinge, lift: 0.0025,
+                                paint: Self.ink(.cyan, paint, glow: 1)) { Self.glass(whole, $0) }
+            }
+            CastFigure.dress(&mesh, whole, rest: rest, removing: [])
+            return
+        }
         let cream = Self.ink(.cream, paint), blue = Self.ink(.cobalt, paint), dark = Self.ink(.rubber, paint)
         let brass = Self.ink(.brass, paint, gloss: 0.65), steel = Self.ink(.steel, paint, gloss: 0.65)
         let cloth = AerialMaterials.paint(.cloth, paint + 3, gloss: 0.035)
@@ -301,7 +337,12 @@ struct JetCast: CastMember {
         }
         mesh.aerialTube(Part.thumbs[i], glove, [.zero, V(0.013, -0.019, 0.005), V(0.008, -0.028, 0.012)], radius: 0.006, sides: 10)
         AerialRig.handDetail(&mesh, hand, glove, seam: Self.ink(.seam, page), glove: true)
-        // A palm stabiliser: a brass collar round a small glowing nozzle.
+        palmJet(&mesh, page, side)
+    }
+
+    /// A palm stabiliser: a brass collar round a small glowing nozzle, and its jet.
+    private func palmJet(_ mesh: inout Skin, _ page: Int, _ side: Float) {
+        let i = side > 0 ? 0 : 1, hand = AerialRig.limbs(side).hand
         mesh.aerialRing(hand, Self.ink(.brass, page, gloss: 0.6), at: Self.palm, radius: 0.0088, tube: 0.0019,
                         rot: rx(.pi / 2), sides: 20)
         mesh.ball(hand, Self.ink(.cyan, page, glow: 0.7), at: Self.palm, radii: V(0.0068, 0.0068, 0.0024),
@@ -328,13 +369,17 @@ struct JetCast: CastMember {
         }
     }
 
-    private func buildEngines(_ mesh: inout Skin, _ page: Int) {
-        let blue = Self.ink(.cobalt, page), dark = Self.ink(.rubber, page)
+    /// `suit` paints the nacelles graphite and teal to match Tripo's flight suit.
+    private func buildEngines(_ mesh: inout Skin, _ page: Int, suit: Bool = false) {
+        let blue = Self.ink(suit ? .teal : .cobalt, page), dark = Self.ink(.rubber, page)
         let steel = AerialMaterials.paint(.metal, page + 3, gloss: 0.55), brass = Self.ink(.brass, page, gloss: 0.5)
-        let enamel = AerialMaterials.paint(.enamel, page + 3, gloss: 0.22)
+        let enamel = suit ? Self.ink(.graphite, page, gloss: 0.3).finished(.enamel)
+            : AerialMaterials.paint(.enamel, page + 3, gloss: 0.22)
+        let shade = Self.ink(suit ? .tealShade : .blueShade, page)
         for i in 0..<2 {
             let bone = Part.pods[i]
-            AerialRig.surface(&mesh, bone, enamel, rows: 48, sides: 56) { v, u in
+            // A flat swatch must not be wrapped like the enamel page.
+            AerialRig.surface(&mesh, bone, enamel, rows: 48, sides: 56, textured: !suit) { v, u in
                 let y = mixf(-0.17, 0.079, v), a = u * 2 * Float.pi
                 let r = AerialRig.profile([(-0.17, 0.025), (-0.155, 0.041), (-0.12, 0.046),
                                             (0.027, 0.052), (0.065, 0.058), (0.079, 0.056)], y)
@@ -355,7 +400,7 @@ struct JetCast: CastMember {
                     return V(radius * cos(theta), y, radius * sin(theta))
                 }
                 AerialRig.surface(&mesh, bone, blue, rows: 18, sides: 40, textured: false) { cover($0, $1) }
-                mesh.aerialTube(bone, Self.ink(.blueShade, page),
+                mesh.aerialTube(bone, shade,
                     (0...48).map { cover(1, Float($0) / 48) }, radius: 0.0007, sides: 7)
                 mesh.rod(bone, brass, from: V(-0.018, -0.089, side * 0.058), to: V(-0.018, -0.026, side * 0.058),
                          radius: 0.0026, sides: 6)
@@ -496,7 +541,7 @@ struct JetCast: CastMember {
             case "calibrate": calibrate(&sk, t, &fit)
             case "repair": repair(&sk, t, &fit)
             case "wrench": toss(&sk, t, &fit)
-            case "goggles": goggles(&sk, t, &fit)
+            case "goggles": if Self.visorHinge != nil { shield(&sk, t, &fit) } else { goggles(&sk, t, &fit) }
             case "blueprint": blueprint(&sk, t)
             case "ignition": ignition(&sk, t, &fit)
             case "salute": salute(&sk, t, &fit)
@@ -628,6 +673,35 @@ struct JetCast: CastMember {
         sk.attach(Part.rag, to: .handR, at: V(0.008, -0.035, 0), rot: rx(0.8), scale: V(repeating: clean * w))
         fit.gogglesMoved = true
         sk.swivel(.head, rz(-0.12 * off * w))
+    }
+
+    /// With Tripo's helmet: a touch at its side brings a lit shield down
+    /// over the visor with a flash; a look round through it, a wipe with
+    /// the rag, and another touch sends it back up.
+    private func shield(_ sk: inout Skeleton, _ t: Take, _ fit: inout Fittings) {
+        guard let hinge = Self.visorHinge else { return }
+        let w = t.w
+        let press = max(t.during(0.08, 0.34, soft: 0.08), t.during(0.68, 0.9, soft: 0.08)) * w
+        let click = t.during(0.2, 0.26, soft: 0.03) + t.during(0.74, 0.8, soft: 0.03)
+        AerialRig.hand(&sk, 1, sk.point(.head, V(0.035 - 0.006 * click, -0.012, 0.098)), press,
+                       pole: V(0.2, -0.6, 1), wrist: rz(0.35))
+        let down = t.ramp(0.23, 0.31) * (1 - t.ramp(0.74, 0.82))
+        let arrived = t.t - 0.31 * t.length
+        let flash = arrived > 0 ? exp(-arrived * 5) * (1 - t.ramp(0.74, 0.82)) : 0
+        // A look round through it, then a wipe.
+        let scan = t.during(0.34, 0.5, soft: 0.05)
+        let wipe = t.during(0.48, 0.66, soft: 0.06) * w
+        let rub = sin(t.t * 15)
+        AerialRig.hand(&sk, -1, sk.point(.head, V(0.165, -0.018 + 0.022 * rub * wipe, -0.01)), wipe,
+                       pole: V(0.4, -0.4, -1), wrist: rx(0.3 * rub))
+        sk.attach(Part.rag, to: .handR, at: V(0.008, -0.035, 0), rot: rx(0.8), scale: V(repeating: wipe))
+        if down * w > 0.01 {
+            sk.attach(Part.goggles, to: .head, at: hinge, rot: rz(0.45 * (1 - down)),
+                      scale: V(1, max(0.02, down), 1) * sat(down * w * 4))
+            sk.joints[Part.goggles.rawValue].origin.w = (0.5 + 1.7 * flash + 0.1 * sin(t.t * 9) * scan + 0.25 * wipe) * sat(w * 2)
+        }
+        fit.gogglesMoved = true
+        sk.swivel(.head, ry(0.38 * sin((t.u - 0.34) / 0.16 * 2 * .pi) * scan * w) * rz(-0.08 * wipe))
     }
 
     private func blueprint(_ sk: inout Skeleton, _ t: Take) {
@@ -771,7 +845,7 @@ struct JetCast: CastMember {
         if !fit.toolMoved {
             sk.attach(Part.wrench, to: .pelvis, at: V(-0.018, -0.045, -0.116), rot: rz(-0.15) * rx(-0.12))
         }
-        if !fit.gogglesMoved { sk.attach(Part.goggles, to: .head, at: V(0.068, 0.066, 0)) }
+        if !fit.gogglesMoved, Self.visorHinge == nil { sk.attach(Part.goggles, to: .head, at: V(0.068, 0.066, 0)) }
         let blink = AerialRig.blink(seconds, salt: 2.1)
         for (i, bone) in Part.lids.enumerated() {
             sk.attach(bone, to: .head, at: AerialPortrait.lid(i == 0 ? 1 : -1, .jet), scale: V(1, blink, 1) * sat(blink * 12))

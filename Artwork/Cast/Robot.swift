@@ -56,11 +56,131 @@ struct RobotCast: CastMember {
 
     /// Where the meter on the chest and on the pack begins, on the trunk.
     private static let meterFoot: Float = 0.187
+    /// Where the scanning beam comes out of the visor, between the eyes.
+    private static var beamAt: V {
+        guard let face = model else { return Face.on(0, Face.eyeUp, out: 0.004) }
+        return face.centre + simd_normalize(face.line - face.centre) * (face.radius + 0.004)
+    }
+
+    // MARK: Tripo's robot
+
+    /// Tripo's robot keeps its own visor and eyes. The eyes are lifted off
+    /// the visor onto the eye bones, so that they blink and look about as
+    /// the code robot's do, and the other faces are drawn on the visor in
+    /// their place. Everything here is in the head's axes as the rig stands.
+    private struct ModelFace {
+        /// The middle of each eye (near, far) and which way it faces.
+        var eyes: [V], facing: [V]
+        /// The visor, as part of a ball through both eyes.
+        var centre: V, radius: Float
+        /// Between the eyes: what the other faces hang from.
+        var line: V { (eyes[0] + eyes[1]) / 2 }
+        /// A point on the visor from an eye, `across` toward the near side
+        /// and `up`, `out` off it.
+        func on(_ eye: Int, _ across: Float, _ up: Float, out: Float = 0) -> V {
+            let (u, v) = axes(eye)
+            return centre + simd_normalize(eyes[eye] + u * across + v * up - centre) * (radius + out)
+        }
+        /// Across (toward the near side) and up the visor at an eye.
+        func axes(_ eye: Int) -> (V, V) {
+            let n = facing[eye]
+            let v = simd_normalize(up3 - simd_dot(up3, n) * n)
+            return (simd_normalize(simd_cross(n, v)), v)
+        }
+        /// Turned about the ball: round toward the near side, and up.
+        func turn(_ round: Float, _ up: Float) -> Rotation {
+            Rotation(columns: (V(cos(round), 0, sin(round)), up3, V(-sin(round), 0, cos(round)))) * rz(up)
+        }
+    }
+    private static let model: ModelFace? = {
+        guard let whole = CastFigure.whole(.robot) else { return nil }
+        let rest = Biped(.robot).pose(LiveMotion(), view: .wall)
+        func eye(_ near: Bool) -> (centre: V, normal: V, low: V, high: V)? {
+            CastFigure.spot(whole, rest: rest, bone: .head) { i, p in whole.finish[i].y >= 2 && (p.z > 0) == near }
+        }
+        guard let near = eye(true), let far = eye(false), abs(near.normal.z - far.normal.z) > 0.1 else { return nil }
+        // The ball whose surface faces each eye's way where the eye is.
+        let radius = (near.centre.z - far.centre.z) / (near.normal.z - far.normal.z)
+        guard radius > 0.03, radius < 0.4 else { return nil }
+        let centre = (near.centre - near.normal * radius + far.centre - far.normal * radius) / 2
+        return ModelFace(eyes: [near.centre, far.centre], facing: [near.normal, far.normal], centre: centre,
+                         radius: radius)
+    }()
+    /// On the chest of Tripo's robot, as the rig stands (measured on the
+    /// model): the lamp under the dark slot, and where the meter in the
+    /// slot begins and how long it is.
+    private static let modelCore = V(0.0945, 0.171, 0), modelCoreFacing = V(0.97, -0.24, 0)
+    private static let modelMeter = V(0.0885, 0.208, -0.022), modelMeterLength: Float = 0.058
+
+    /// What the code robot's lamps become on Tripo's: its eyes on the eye
+    /// bones with the visor drawn again over where they were (on the ears'
+    /// bone, which has nothing else on it), the other faces in its cyan,
+    /// a lamp in the chest and a meter in the slot above it.
+    private func lamps(_ mesh: inout Skin, _ whole: CastFigure.Whole, _ face: ModelFace, paint: Int) {
+        let rest = Biped(.robot).pose(LiveMotion(), view: .wall)
+        guard let place = CastFigure.place(whole, rest: rest), let head = place[.head] else { return }
+        func ink(_ i: Ink, gloss: Float = 0, glow: Float = 0) -> Paint {
+            Self.inks.paint(i.rawValue, on: paint, gloss: gloss, glow: glow)
+        }
+        let cyan = ink(.cyan, glow: 1), green = ink(.green, glow: 1)
+        let glass = ink(.visor, gloss: 0.9).finished(.glass), gunmetal = ink(.gunmetal, gloss: 0.55).finished(.metal)
+        func lit(_ i: Int) -> Bool { whole.finish[i].y >= 2 }
+        func near(_ i: Int) -> Bool { head.bind.local(whole.model.positions[i]).z > 0 }
+        CastFigure.copy(&mesh, whole, place: place, from: .head, onto: Part.ears, lift: 0.0012, paint: glass, keep: lit)
+        for (k, eye) in [Part.eyeL, Part.eyeR].enumerated() {
+            CastFigure.copy(&mesh, whole, place: place, from: .head, onto: eye, origin: face.eyes[k], lift: 0.0026) {
+                lit($0) && near($0) == (k == 0)
+            }
+        }
+        let line = face.line
+        for k in 0..<2 {
+            func at(_ across: Float, _ up: Float) -> V { face.on(k, across, up, out: 0.003) - line }
+            // Glad: two arches.
+            let arch: [(Float, Float)] = [(-0.015, -0.007), (-0.0105, 0.005), (0, 0.0105), (0.0105, 0.005), (0.015, -0.007)]
+            for j in 0..<arch.count - 1 {
+                mesh.rod(Part.glad, cyan, from: at(arch[j].0, arch[j].1), to: at(arch[j + 1].0, arch[j + 1].1),
+                         radius: 0.0032, sides: 6)
+            }
+            // Out of order: two crosses.
+            mesh.rod(Part.cross, cyan, from: at(-0.011, -0.011), to: at(0.011, 0.011), radius: 0.003, sides: 6)
+            mesh.rod(Part.cross, cyan, from: at(-0.011, 0.011), to: at(0.011, -0.011), radius: 0.003, sides: 6)
+            // Alarmed: wide open.
+            let (u, v) = face.axes(k), n = simd_normalize(face.on(k, 0, 0) - face.centre)
+            mesh.ball(Part.alarm, cyan, at: face.on(k, 0, 0, out: 0.0015) - line, radii: V(0.0025, 0.021, 0.015),
+                      rot: Rotation(columns: (n, simd_normalize(v - simd_dot(v, n) * n), u)), rings: 8, sides: 16)
+        }
+        // The lamp in the chest: a rim, a glass and a light behind it.
+        let facing = simd_normalize(Self.modelCoreFacing)
+        let lamp = Skeleton.swing(from: V(1, 0, 0), to: facing) * rz(-.pi / 2)
+        let core = Self.modelCore
+        mesh.hoop(Part.core, gunmetal, at: core, rot: lamp, radius: 0.0108, thick: 0.0018, sides: 28)
+        mesh.hoop(Part.core, ink(.cyan, glow: 0.42), at: core + facing * 0.0008, rot: lamp, radius: 0.0088,
+                  thick: 0.0014, sides: 28, around: 6)
+        mesh.ball(Part.core, glass, at: core, radii: V(0.0034, 0.0086, 0.0086),
+                  rot: Skeleton.swing(from: V(1, 0, 0), to: facing), rings: 12, sides: 24)
+        mesh.ball(Part.core, ink(.cyan, glow: 0.3), at: core + facing * 0.0025, radii: V(0.0012, 0.0042, 0.0042),
+                  rot: Skeleton.swing(from: V(1, 0, 0), to: facing), rings: 8, sides: 16)
+        // The meter: four bars along the slot, from where it begins.
+        let bar = Self.modelMeterLength / 4
+        for j in 0..<4 {
+            mesh.box(Part.meter, green, at: V(0, 0, bar * (Float(j) + 0.5)), size: V(0.003, 0.0085, bar * 0.8))
+        }
+    }
 
     // MARK: Building
 
+    /// With Tripo's robot (CastFigure) the rig takes the model's shoulders and head.
+    func tune(_ study: inout Biped.Study) { CastFigure.tune(&study, .robot) }
+
     func build(_ mesh: inout Skin, paint: Int) {
         guard mesh.textile.swatches.count > paint else { return }
+        if let whole = CastFigure.whole(.robot) {
+            props(&mesh, paint: paint)
+            if let face = Self.model { lamps(&mesh, whole, face, paint: paint) }
+            buildIndividuality(&mesh, page: paint + 1)
+            CastFigure.dress(&mesh, whole, rest: Biped(.robot).pose(LiveMotion(), view: .wall))
+            return
+        }
         func ink(_ i: Ink, gloss: Float = 0, glow: Float = 0, light: Float = 1) -> Paint {
             let kind: Paint.Material = switch i {
             case .shell, .shade, .accent: .enamel
@@ -455,14 +575,26 @@ struct RobotCast: CastMember {
         let blink = 1 - 0.94 * ease(1 - abs(into - when) / 0.09)
         let other = max(lamps.glad, lamps.alarm, lamps.cross)
         let usual = sat(1 - 2 * other)
-        for (eye, z, open) in [(Part.eyeL, Float(1), lamps.openL), (Part.eyeR, Float(-1), lamps.openR)] {
-            let around = Face.eyeAround * z + lamps.glance, up = Face.eyeUp + lamps.raise
-            sk.attach(
-                eye, to: .head, at: Face.on(around, up), rot: Face.axes(around, up),
-                scale: V(1, max(0, blink * open * usual), lamps.wide))
-            sk.glow(eye, lamps.eyes)
+        if let face = Self.model {
+            // The ball is larger than the code robot's visor: turn about it less.
+            let k = 0.071 / face.radius
+            let turn = face.turn(lamps.glance * k, lamps.raise * k)
+            for (i, (eye, open)) in [(Part.eyeL, lamps.openL), (Part.eyeR, lamps.openR)].enumerated() {
+                sk.attach(
+                    eye, to: .head, at: face.centre + turn * (face.eyes[i] - face.centre), rot: turn,
+                    scale: V(1, max(0, blink * open * usual), lamps.wide))
+                sk.glow(eye, lamps.eyes)
+            }
+        } else {
+            for (eye, z, open) in [(Part.eyeL, Float(1), lamps.openL), (Part.eyeR, Float(-1), lamps.openR)] {
+                let around = Face.eyeAround * z + lamps.glance, up = Face.eyeUp + lamps.raise
+                sk.attach(
+                    eye, to: .head, at: Face.on(around, up), rot: Face.axes(around, up),
+                    scale: V(1, max(0, blink * open * usual), lamps.wide))
+                sk.glow(eye, lamps.eyes)
+            }
         }
-        let line = V(0, Face.eyeLine, 0)
+        let line = Self.model?.line ?? V(0, Face.eyeLine, 0)
         for (face, amount) in [(Part.glad, lamps.glad), (Part.alarm, lamps.alarm), (Part.cross, lamps.cross)]
         where amount > 0.5 {
             sk.attach(face, to: .head, at: line, scale: V(1, sat(2 * amount - 1), 1))
@@ -480,7 +612,11 @@ struct RobotCast: CastMember {
         sk.attach(Part.core, to: .trunk)
         sk.glow(Part.core, lamps.core * (0.78 + 0.22 * beat))
         let charge = mixf(1 - 0.85 * sat(Float(m.tired)), lamps.level, lamps.metered)
-        sk.attach(Part.meter, to: .trunk, at: V(0, Self.meterFoot, 0), scale: V(1, max(0, charge), 1))
+        if Self.model != nil {
+            sk.attach(Part.meter, to: .trunk, at: Self.modelMeter, scale: V(1, 1, max(0, charge)))
+        } else {
+            sk.attach(Part.meter, to: .trunk, at: V(0, Self.meterFoot, 0), scale: V(1, max(0, charge), 1))
+        }
         sk.glow(Part.meter, lamps.core)
     }
 
@@ -975,7 +1111,7 @@ struct RobotCast: CastMember {
         sk.swivel(.head, rz((0.4 * tilt * busy - 0.3 * nod) * w))
         if lit > 0 {
             sk.attach(
-                Part.beam, to: .head, at: Face.on(0, Face.eyeUp, out: 0.004), rot: rz(0.6 * tilt),
+                Part.beam, to: .head, at: Self.beamAt, rot: rz(0.6 * tilt),
                 scale: V(0.92 * lit, 1, 0.84 * (0.25 + 0.75 * lit)) * w)
             sk.glow(Part.beam, 0.92 + 0.06 * sin(t * 16))
         }
@@ -1080,7 +1216,11 @@ extension RobotCast {
     private static let individualityColors = Swatches([
         0xD5DBE1, 0x315965, 0x51ABB6, 0x1F2832, 0x869098, 0xEEECE2, 0xDF8625, 0xB0F7CE,
     ])
-    func pages() -> [CGImage] { individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + RobotHardware.pages() }
+    func pages() -> [CGImage] {
+        // Tripo's robot's texture comes last (CastFigure.dress).
+        individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + RobotHardware.pages()
+            + [CastFigure.whole(.robot)?.page].compactMap { $0 }
+    }
 
     private func buildIndividuality(_ mesh: inout Skin, page: Int) {
         func ink(_ n: Int, gloss: Float = 0) -> Paint { Self.individualityColors.paint(n, on: page, gloss: gloss) }

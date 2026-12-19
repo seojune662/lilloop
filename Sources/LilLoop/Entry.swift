@@ -13,6 +13,7 @@ struct Entry {
         if ThrowCheck.handles(CommandLine.arguments) { return }
         if ThrowSheet.handles(CommandLine.arguments) { return }
         if PageSheet.handles(CommandLine.arguments) { return }
+        if AccessProbe.handles(CommandLine.arguments) { return }
         if let test = CommandLine.arguments.dropFirst().first,
             ["--test-gravity", "--test-screen-contact"].contains(test)
         {

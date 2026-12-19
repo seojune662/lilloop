@@ -10,7 +10,16 @@ struct RaccoonCast: CastMember {
         directTouchAndRest(&m)
         directUpright(&m)
     }
+    func tune(_ study: inout Quadruped.Study) { QuadrupedFigure.tune(.raccoon, &study) }
     func build(_ mesh: inout Skin, paint: Int) {
+        if let figure = QuadrupedFigure.loaded(.raccoon) {
+            // The model is the whole raccoon; only the things of its turns
+            // are made here (the basin and acorn on paint + 2, as without it).
+            buildIndividuality(&mesh, page: paint)
+            buildUpright(&mesh, page: paint)
+            QuadrupedFigure.bind(&mesh, figure, page: paint + 1)
+            return
+        }
         AnimalPaws.build(&mesh, actor: .raccoon, paint: QuadrupedFinish.paw(paint + 3))
         NaturalAnimalHead.build(&mesh, actor: .raccoon, page: paint + 1)
         buildIndividuality(&mesh, page: paint)
@@ -34,7 +43,12 @@ extension RaccoonCast {
     private static let individualityColors = Swatches([
         0xE6C992, 0x426B73, 0x70AEB3, 0x628A41, 0xAC753E, 0xF3EFE0, 0x4D392C, 0xCF7861,
     ])
-    func pages() -> [CGImage] { [Self.individualityColors.page(), NaturalAnimalHead.page(.raccoon), WildProps.page()].compactMap { $0 } + QuadrupedFinish.pages(.raccoon) }
+    func pages() -> [CGImage] {
+        if let figure = QuadrupedFigure.loaded(.raccoon) {
+            return [Self.individualityColors.page(), figure.page, WildProps.page()].compactMap { $0 }
+        }
+        return [Self.individualityColors.page(), NaturalAnimalHead.page(.raccoon), WildProps.page()].compactMap { $0 } + QuadrupedFinish.pages(.raccoon)
+    }
 
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
@@ -846,7 +860,7 @@ extension RaccoonCast {
             &sk, neck: 1.25, yaw: -0.25 * far * chew, nod: -0.42 + 0.16 * chew + 0.025 * now.gnaw * sin(44 * t) + 0.1 * now.lick,
             tilt: -0.12 * far * chew, w: w * up)
         let chest = sk.origin(.neck)
-        let mouth = sk.point(.head, V(0.212, -0.045, 0))
+        let mouth = sk.point(.head, QuadrupedFigure.lips(.raccoon) ?? V(0.212, -0.045, 0))
         // The acorn, a little larger than the one it weighs and washes, gets smaller from the tip.
         let grow = 1.25 * now.left
         let size = 0.032 * grow
@@ -862,7 +876,7 @@ extension RaccoonCast {
             var fingers = V(0.35, 1, -0.1 * side), palm = V(-0.1, 0.45, -side)
             if !carries {
                 // The paw on the viewer's side is licked clean afterwards.
-                let licked = sk.point(.head, V(0.205, -0.09, 0.01 * side))
+                let licked = sk.point(.head, (QuadrupedFigure.lips(.raccoon).map { $0 + V(-0.007, -0.045, 0) } ?? V(0.205, -0.09, 0)) + V(0, 0, 0.01 * side))
                 at = mix3(at, licked, now.lick)
                 fingers = mix3(fingers, V(-0.3, 1, 0), now.lick)
                 palm = mix3(palm, V(-1, 0.2, 0), now.lick)

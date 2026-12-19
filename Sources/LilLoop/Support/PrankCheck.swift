@@ -288,7 +288,10 @@ import LoopArt
         game.preferences.roaming = .wander
         game.preferences.size = 120
         // A drawn knob is only looked for by a player who lets the app look at windows.
-        if sight { game.monitoring.automaticPlatforms = true }
+        if sight {
+            game.monitoring.automaticPlatforms = true
+            game.monitoring.platformReader = .screen
+        }
         game.companion.identity = CharacterIdentity(look: .first, features: .preset(.first))
         let m = Model(game: game)
         let d = Director(model: m)

@@ -113,8 +113,8 @@ extension Model {
     var followsPointer: Bool { explores && space.followsCursor }
     /// What recognising the screen is doing, under its switch.
     var recognitionNote: String? {
-        guard hasBoxes else { return "화면 기록을 한 번 허용하면 보이는 창의 글줄과 카드를 밟고 세로선을 타고 오릅니다." }
-        if needsRecording { return "화면 기록 권한이 필요합니다." }
+        guard hasBoxes else { return "켜면 보이는 창의 글줄과 버튼을 밟고 세로선을 타고 오릅니다." }
+        if needsRecording { return "\(boxPermission) 권한이 필요합니다." }
         return detectionStatus
     }
 }

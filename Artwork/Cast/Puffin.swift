@@ -8,12 +8,14 @@ import simd
 struct PuffinCast: CastMember {
     func direct(_ m: inout LiveMotion) { directTouchAndRest(&m); directCoastPlay(&m) }
     func build(_ mesh: inout Skin, paint: Int) {
-        buildAnatomy(&mesh, page: paint + 1)
+        // Tripo's puffin brings its own body (BirdFigure); the props are ours.
+        if !BirdFigure.active(.puffin) { buildAnatomy(&mesh, page: paint + 1) }
         buildIndividuality(&mesh, page: paint)
         buildCoastPlay(&mesh, page: paint)
         buildRepertoire(&mesh, page: paint + 1)
     }
     func finish(_ sk: inout Skeleton, _ m: LiveMotion) {
+        defer { BirdFigure.finish(&sk, m, actor: .puffin) }
         defer { BirdMantle.settleWings(&sk,actor:.puffin) }
         finishIndividuality(&sk, m)
         finishCoastPlay(&sk, m)

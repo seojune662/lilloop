@@ -84,17 +84,25 @@ import LoopCore
         #expect(!sample.valid(for: Pane(number: 94, source: 42, frame: pane)))
         #expect(!sample.valid(for: Pane(number: 93, source: 42, frame: pane.insetBy(dx: 7, dy: 0))))
         let shifted = try #require(WindowExposure(frame: pane, display: yard.visible, covers: [box]))
-        func due(_ age: Double, held: Bool = false, moved: Bool = false, touched: Bool = false) -> Bool {
+        func due(
+            _ age: Double, held: Bool = false, moved: Bool = false, touched: Bool = false, seated: Bool = false
+        ) -> Bool {
             sample.due(
-                at: 5 + age, exposure: moved ? shifted : view, held: held, seated: false, touched: touched, front: true)
+                at: 5 + age, exposure: moved ? shifted : view, held: held, seated: seated, touched: touched, front: true)
         }
         #expect(!due(0.05, held: true))
         #expect(due(0.05, held: true, moved: true))
         #expect(!due(0.05, moved: true))
+        #expect(due(0.7, moved: true))
         #expect(due(0.5, held: true))
-        #expect(due(0.4, touched: true))
-        #expect(!due(2))
-        #expect(due(5))
+        // Typing in a window is not a reason to photograph it three times a second.
+        #expect(!due(0.4, touched: true))
+        #expect(due(2.1, touched: true))
+        #expect(due(0.7, touched: true, seated: true))
+        #expect(!due(2, seated: true))
+        #expect(due(2.6, seated: true))
+        #expect(!due(5))
+        #expect(due(8.1))
     }
 
     @Test func oldProfilesNeverGainAccessButAnExplicitChoiceSurvivesRestart() throws {

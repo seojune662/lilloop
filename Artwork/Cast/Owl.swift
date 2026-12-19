@@ -15,6 +15,12 @@ struct OwlCast: CastMember {
     private func individualityBasePages() -> [CGImage] { [Sheet.picture(), Flat.sheet.page()].compactMap { $0 } }
 
     func build(_ mesh: inout Skin, paint: Int) {
+        if BirdFigure.active(.owl) {
+            // Tripo's owl brings its own body (BirdFigure); the props are ours.
+            Things.build(&mesh, flat: paint + 1)
+            buildIndividuality(&mesh, page: paint + 2)
+            return
+        }
         BirdMantle.dress(&mesh,actor:.owl,center:V(-0.015,0.17,0),radii:V(0.25,0.28,0.15))
         mesh.remove([.head, .thighL, .thighR, .calfL, .calfR, .footL, .footR])
         Head.build(&mesh, art: paint, flat: paint + 1, portrait: paint + 3)
@@ -69,6 +75,11 @@ struct OwlCast: CastMember {
     }
 
     func finish(_ sk: inout Skeleton, _ m: LiveMotion) {
+        // How far round the head is turned, for Tripo's owl to share along
+        // its neck: a swivel goes past a half turn, which the head's own
+        // axes cannot tell from a turn the other way.
+        var twist: Float?
+        defer { BirdFigure.finish(&sk, m, actor: .owl, twist: twist) }
         defer { BirdMantle.settleWings(&sk,actor:.owl) }
         defer { finishIndividuality(&sk, m) }
         let near = max(-1, min(1, sk.toViewer.z * 1.7))
@@ -76,6 +87,7 @@ struct OwlCast: CastMember {
         let take = Take(m)
         if let take { p.perform(take, near: near) }
         let head = settle(&sk, p)
+        twist = p.turn
         if let take { stage(&sk, take, head) }
     }
 }

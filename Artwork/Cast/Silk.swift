@@ -9,10 +9,15 @@ struct SilkCast: CastMember {
     private enum Ink: Int {
         case teal, deep, saffron, gold, skin, skinShade, hair, cream
         case rope, ropeShade, pupil, white, coral, steel, chalk, seam
+        // Violet and black streamers for Tripo's climbing suit, and a
+        // charcoal-violet rope with gunmetal fittings to go with it.
+        case violet, violetDeep, black
+        case cord, cordLight, cordShade, gunmetal
     }
     private static let colors = Swatches([
         0x247C79, 0x204D50, 0xC99D44, 0xD5B879, 0xAF7959, 0x80543E, 0x241E1A, 0xD9D1B7,
         0xD8B875, 0x78522B, 0x18353D, 0xFFFAE8, 0xD26547, 0xC8D5CE, 0xEBF5E9, 0x54B5A9,
+        0x5E2D8C, 0x3A1C58, 0x1C1B21, 0x3A3142, 0x544A61, 0x221C29, 0x6B6875,
     ])
     private enum Part {
         static let upper = Array(Bone.prop.prefix(12))
@@ -32,8 +37,10 @@ struct SilkCast: CastMember {
     private static func ink(_ color: Ink, _ page: Int, gloss: Float = 0) -> Paint {
         let paint = colors.paint(color.rawValue, on: page, gloss: gloss)
         switch color {
-        case .gold, .steel: return paint.finished(.metal)
-        case .teal, .deep, .saffron, .rope, .ropeShade, .cream, .seam: return paint.finished(.woven)
+        case .gold, .steel, .gunmetal: return paint.finished(.metal)
+        case .teal, .deep, .saffron, .rope, .ropeShade, .cream, .seam, .violet, .violetDeep, .black,
+             .cord, .cordLight, .cordShade:
+            return paint.finished(.woven)
         default: return paint
         }
     }
@@ -46,6 +53,8 @@ struct SilkCast: CastMember {
         s.floor = 0.985; s.foot = (0.35, 0.99, 0.58)
         s.large = 0.86; s.shoulderSpan = 0.076; s.thigh = 0.043; s.ankle = 0.023
         s.pace = 2.55; s.span = 1.06
+        // With Tripo's climbing suit the rig takes the model's shoulders and head.
+        CastFigure.tune(&s, .silk)
     }
 
     var grade: Grade {
@@ -84,7 +93,8 @@ struct SilkCast: CastMember {
                 c.restoreGState()
             }
         }].compactMap { $0 } + AerialMaterials.pages(.silk)
-            + [AerialEquipment.bootPage(jet: false)].compactMap { $0 }
+            // Tripo's climbing suit's texture comes last (CastFigure.dress).
+            + [AerialEquipment.bootPage(jet: false), CastFigure.whole(.silk)?.page].compactMap { $0 }
     }
 
     private static func color(_ hex: Int, _ alpha: CGFloat = 1) -> CGColor {
@@ -94,6 +104,20 @@ struct SilkCast: CastMember {
 
     func build(_ mesh: inout Skin, paint: Int) {
         mesh.remove(Set(Bone.allCases))
+        if let whole = CastFigure.whole(.silk) {
+            // The whole model wears the masked suit; the rope, its clasp
+            // and the chalk stay ours, and so do the sash streamers the
+            // ribbon tricks swing, in the suit's violet and black.
+            let edge = Self.ink(.black, paint, gloss: 0.05)
+            for (i, bone) in Part.ribbons.enumerated() {
+                mesh.aerialRibbon(bone, Self.ink(i < 2 ? .violet : .violetDeep, paint, gloss: 0.12), edge: edge,
+                                  length: i < 2 ? 0.17 : 0.145, width: i < 2 ? 0.035 : 0.027)
+            }
+            buildRope(&mesh, paint, suit: true)
+            buildKit(&mesh, paint, suit: true)
+            CastFigure.dress(&mesh, whole, rest: Biped(.silk).pose(LiveMotion(), view: .wall), removing: [])
+            return
+        }
         let teal = Self.ink(.teal, paint), deep = Self.ink(.deep, paint), gold = Self.ink(.gold, paint, gloss: 0.3)
         let saffron = Self.ink(.saffron, paint), skin = AerialMaterials.paint(.skin, paint + 2, gloss: 0.05)
         let cloth = AerialMaterials.paint(.cloth, paint + 2, gloss: 0.025)
@@ -166,6 +190,12 @@ struct SilkCast: CastMember {
             mesh.aerialRibbon(bone, i < 2 ? saffron : teal, edge: gold, length: i < 2 ? 0.17 : 0.145, width: i < 2 ? 0.035 : 0.027)
         }
         buildRope(&mesh, paint)
+        buildKit(&mesh, paint)
+    }
+
+    /// The rope's clasp, a lump of chalk and its dust.
+    private func buildKit(_ mesh: inout Skin, _ paint: Int, suit: Bool = false) {
+        let gold = Self.ink(suit ? .gunmetal : .gold, paint, gloss: 0.3)
         mesh.aerialRing(Part.clasp, Self.ink(.steel, paint, gloss: 0.8), radius: 0.021, tube: 0.0035,
                         rot: rz(.pi / 2), squash: 0.67)
         mesh.rod(Part.clasp, gold, from: V(0, 0.013, -0.014), to: V(0, -0.012, -0.014), radius: 0.004, sides: 7)
@@ -195,11 +225,14 @@ struct SilkCast: CastMember {
         }
     }
 
-    private func buildRope(_ mesh: inout Skin, _ page: Int) {
+    private func buildRope(_ mesh: inout Skin, _ page: Int, suit: Bool = false) {
         // The swivel stays at the anchor while the rope changes angle.
         // The dark seat, steel pin and returned loop read at desktop size.
-        let bronze = Self.ink(.gold, page, gloss: 0.63)
-        let dark = Self.ink(.deep, page)
+        // With the whole model's suit the rope is charcoal-violet and its
+        // fittings gunmetal, not gold.
+        let bronze = Self.ink(suit ? .gunmetal : .gold, page, gloss: 0.63)
+        let dark = Self.ink(suit ? .black : .deep, page)
+        let strands: [Ink] = suit ? [.cord, .cordLight, .cordShade] : [.rope, .gold, .ropeShade]
         let steel = Self.ink(.steel, page, gloss: 0.8)
         let fixture = Part.shackle
         mesh.lathe(fixture, dark, at: V(0, 0.014, 0),
@@ -216,14 +249,14 @@ struct SilkCast: CastMember {
                 rot: rz(0.14), sides: 15)
         }
         for bone in Part.upper + Part.lower {
-            mesh.rod(bone, Self.ink(.ropeShade, page), from: .zero, to: up3, radius: 0.0088,
+            mesh.rod(bone, Self.ink(strands[2], page), from: .zero, to: up3, radius: 0.0088,
                      rounded: false, sides: 8)
             for strand in 0..<3 {
                 let path = (0...24).map { i -> V in
                     let u = Float(i) / 24, a = u * 4 * .pi + Float(strand) * 2 * .pi / 3
                     return V(0.0078 * cos(a), u, 0.0078 * sin(a))
                 }
-                let color: Ink = strand == 1 ? .gold : strand == 2 ? .ropeShade : .rope
+                let color = strands[strand]
                 mesh.aerialTube(bone, Self.ink(color, page), path, radius: 0.0031, sides: 5)
             }
         }

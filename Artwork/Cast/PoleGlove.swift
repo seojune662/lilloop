@@ -49,7 +49,7 @@ enum PoleGlove {
                               turn: Rotation, side: Float, weight: Float) {
         let a = sk.origin(b.arm), elbow = sk.origin(b.fore), wrist = sk.origin(b.hand)
         let shoulderTurn = sk.turn(b.arm), lowerTurn = sk.turn(b.fore)
-        let first = sk.rests[b.arm.rawValue], last = sk.rests[b.fore.rawValue]
+        let first = sk.madeLength(b.arm), last = sk.madeLength(b.fore)
         let old = simd_quatf(sk.turn(b.hand))
         let bend = V(0.026, -0.20, side * 0.085)
         let hit = sk.limb(b.arm, b.fore, from: a, to: goal, pole: bend)

@@ -31,6 +31,11 @@ import LoopCore
     private var lastFocus: CGWindowID?
     private var cursor: CGPoint?
     private var staleFocus: CGWindowID?
+    /// How the last survey read windows; a change starts over.
+    private var reader: PlatformReader?
+    /// Apps already asked to build their accessibility tree.
+    private var woken = Set<pid_t>()
+    private var patient = false
     #if DEBUG
     private var testNumber: CGWindowID?
     var simulateDeniedAccess = false
@@ -59,6 +64,10 @@ import LoopCore
         return (maps[requested] == nil || staleFocus == requested) && retry[requested] == nil
             && (selected != nil || allowed)
     }
+    /// 사용자 결정(2026-12-20): automatic reading asks each app through
+    /// Accessibility unless 화면 기록 was chosen. A window picked in the
+    /// system's sharing picker is always captured.
+    private var asksApps: Bool { selected == nil && director?.model.privacy.reader != .screen }
     private func cancelRead() {
         sequence &+= 1
         worker?.cancel()
@@ -184,14 +193,17 @@ import LoopCore
         if selected != nil { return true }
         if now - lastCheck >= 1 {
             lastCheck = now
-            allowed = CGPreflightScreenCaptureAccess()
+            allowed = asksApps ? AXIsProcessTrusted() : CGPreflightScreenCaptureAccess()
             #if DEBUG
             if simulateDeniedAccess { allowed = false }
             #endif
             if director?.model.needsRecording == allowed { director?.model.needsRecording = !allowed }
             if !allowed {
                 if !maps.isEmpty || worker != nil { reset() }
-                let message = "화면 기록에서 LIL LOOP을 허용하세요. 이미 켜져 있다면 현재 앱을 다시 추가하세요."
+                let message =
+                    asksApps
+                    ? "손쉬운 사용에서 LIL LOOP을 허용하세요. 이미 켜져 있다면 목록에서 지우고 다시 추가하세요."
+                    : "화면 기록에서 LIL LOOP을 허용하세요. 이미 켜져 있다면 현재 앱을 다시 추가하세요."
                 if director?.model.boxStatus != message { director?.model.boxStatus = message }
             }
         }
@@ -204,6 +216,12 @@ import LoopCore
             selected != nil || d.model.privacy.automaticPlatforms == true
         else { if !samples.isEmpty || worker != nil { reset() }; return [:] }
         let now = CACurrentMediaTime()
+        let mode = d.model.privacy.reader
+        if mode != reader {
+            // Footholds found one way are not mixed with the other's.
+            if reader != nil { reset(); lastCheck = -100 }
+            reader = mode
+        }
         guard permission(now) else { return [:] }
         var focus = box.flatMap { authorized($0) ? $0.number : nil }
         // Keep the one window selected by the user in view while an
@@ -281,7 +299,10 @@ import LoopCore
         let status: String
         if maps.isEmpty {
             if !retry.isEmpty {
-                status = "화면을 읽을 수 없습니다. 화면 기록 권한을 확인하세요."
+                status =
+                    asksApps
+                    ? "보이는 창이 버튼과 글 위치를 알려 주지 않습니다."
+                    : "화면을 읽을 수 없습니다. 화면 기록 권한을 확인하세요."
             } else {
                 status = selected == nil ? "보이는 창을 찾고 있습니다." : "창 하나를 연결했습니다."
             }
@@ -292,7 +313,11 @@ import LoopCore
         if model.boxStatus != status { model.boxStatus = status }
     }
 
-    private enum Missing: Error { case permission, window }
+    private enum Missing: Error {
+        case permission, window
+        /// The app was asked for its tree just now and has not built it yet.
+        case waking
+    }
     private func resolve(_ box: Box) async throws -> SCContentFilter {
         if let selected { return selected }
         guard CGPreflightScreenCaptureAccess() else { throw Missing.permission }
@@ -313,26 +338,51 @@ import LoopCore
                 }
             }
             do {
-                let filter = try await self.resolve(box)
-                try Task.checkCancellation()
-                guard self.sequence == ticket, self.authorized(box), filter.style == .window,
-                    filter.includedWindows.count == 1, let window = filter.includedWindows.first,
-                    window.windowID == box.number, window.owningApplication?.processID == box.owner,
-                    let current = WindowVisit.currentBounds(number: box.number, pid: box.owner),
-                    WindowVisit.matches(current, box.frame)
-                else { throw Missing.window }
-                #if DEBUG
-                self.reads += 1
-                #endif
-                // One capture at the display's resolution, read by the
-                // contrast detector and by the census, then joined.
-                let geometry = try await WindowCensus.scan(filter, rect: current, exposure: target.exposure)
+                let current: CGRect
+                let map: Landmarks
+                if self.asksApps {
+                    guard self.sequence == ticket, self.authorized(box),
+                        let bounds = WindowVisit.currentBounds(number: box.number, pid: box.owner),
+                        WindowVisit.matches(bounds, box.frame), let top = NSScreen.screens.first?.frame.maxY
+                    else { throw Missing.window }
+                    current = bounds
+                    let wake = self.woken.insert(box.owner).inserted
+                    if !self.patient {
+                        self.patient = true
+                        AccessCensus.bePatient()
+                    }
+                    #if DEBUG
+                    self.reads += 1
+                    #endif
+                    let (pid, number, exposure) = (box.owner, box.number, target.exposure)
+                    map = try await Task.detached(priority: .utility) {
+                        try AccessCensus.read(
+                            pid: pid, number: number, frame: bounds, exposure: exposure, top: top, wake: wake)
+                    }.value
+                    if wake && map.count < 2 { throw Missing.waking }
+                } else {
+                    let filter = try await self.resolve(box)
+                    try Task.checkCancellation()
+                    guard self.sequence == ticket, self.authorized(box), filter.style == .window,
+                        filter.includedWindows.count == 1, let window = filter.includedWindows.first,
+                        window.windowID == box.number, window.owningApplication?.processID == box.owner,
+                        let bounds = WindowVisit.currentBounds(number: box.number, pid: box.owner),
+                        WindowVisit.matches(bounds, box.frame)
+                    else { throw Missing.window }
+                    current = bounds
+                    #if DEBUG
+                    self.reads += 1
+                    #endif
+                    // One capture at the display's resolution, read by the
+                    // contrast detector and by the census, then joined.
+                    let geometry = try await WindowCensus.scan(filter, rect: current, exposure: target.exposure)
+                    map = geometry.landmarks(source: box.owner, number: box.number)
+                }
                 try Task.checkCancellation()
                 guard ticket == self.sequence, self.authorized(box),
                     let actual = WindowVisit.currentBounds(number: box.number, pid: box.owner),
                     abs(actual.width - current.width) <= 1.5, abs(actual.height - current.height) <= 1.5
                 else { throw Missing.window }
-                let map = geometry.landmarks(source: box.owner, number: box.number)
                 self.samples[box.number] = ScreenSample(map: map, exposure: target.exposure, time: CACurrentMediaTime())
                 self.maps[box.number] = map
                 if self.staleFocus == box.number { self.staleFocus = nil }
@@ -344,8 +394,18 @@ import LoopCore
                 #endif
                 if case Missing.permission = error {
                     self.lastCheck = -100
+                } else if case AccessCensus.Failure.untrusted = error {
+                    self.lastCheck = -100
                 } else if case Missing.window = error {
                     self.retry[box.number] = CACurrentMediaTime() + 0.24
+                } else if case Missing.waking = error {
+                    self.retry[box.number] = CACurrentMediaTime() + 1.2
+                } else if case AccessCensus.Failure.unlisted = error {
+                    // A window its app does not list (a game, a remote
+                    // screen) is asked again now and then, not every pass.
+                    self.samples.removeValue(forKey: box.number)
+                    self.maps.removeValue(forKey: box.number)
+                    self.retry[box.number] = CACurrentMediaTime() + 6
                 } else {
                     self.samples.removeValue(forKey: box.number)
                     self.maps.removeValue(forKey: box.number)

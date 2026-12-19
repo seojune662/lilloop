@@ -8,11 +8,13 @@ import simd
 struct PenguinCast: CastMember {
     func direct(_ m: inout LiveMotion) { directTouchAndRest(&m) }
     func build(_ mesh: inout Skin, paint: Int) {
-        buildAnatomy(&mesh, page: paint + 1)
+        // Tripo's penguin brings its own body (BirdFigure); the props are ours.
+        if !BirdFigure.active(.penguin) { buildAnatomy(&mesh, page: paint + 1) }
         buildIndividuality(&mesh, page: paint)
         buildIcePlay(&mesh, page: paint)
     }
     func finish(_ sk: inout Skeleton, _ m: LiveMotion) {
+        defer { BirdFigure.finish(&sk, m, actor: .penguin) }
         finishIndividuality(&sk, m)
         finishIcePlay(&sk, m)
         finishAnatomy(&sk, m)

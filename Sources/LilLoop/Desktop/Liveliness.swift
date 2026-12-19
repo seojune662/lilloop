@@ -66,6 +66,8 @@ final class Liveliness: NSObject {
     private var reacted = 0.0
     private var pending = [(at: Double, nudge: Physique.Nudge)]()
     private var eager = false
+    /// Low Power Mode was on at the last frame.
+    private var thrifty = false
     private var pointerWas: (point: CGPoint, time: Double)?
     private var brushed = 0.0
 
@@ -107,7 +109,7 @@ final class Liveliness: NSObject {
     /// only while callbacks are missing. No second clock runs alongside it.
     func checkDisplayClock() {
         let t=CACurrentMediaTime()
-        guard t-refreshedAt>(eager ? 0.042:0.083),link?.isPaused==false,
+        guard t-refreshedAt>(eager && !thrifty ? 0.042:0.083),link?.isPaused==false,
               let window=host?.window,window.isVisible,!window.isMiniaturized,
               window.alphaValue>0,window.isOnActiveSpace else {return}
         _=drive?(t)
@@ -280,11 +282,23 @@ final class Liveliness: NSObject {
         let rendering = drive?(clock?() ?? link.targetTimestamp) ?? false
         step()
         let busy = rendering || (active && lead.body.activity > 0.35) || fade != nil || toss != nil
-        if busy != eager {
+        // 사용자 요청(2026-12-20, 배터리): 움직일 때도 초당 60장까지만 그린다.
+        // Bodies, balls and games advance in fixed steps and are interpolated,
+        // so 60 pictures a second move exactly like 120; every picture of a
+        // photographed model is a GPU render, a read-back and an upload, so
+        // half the pictures is about half the drawing energy. Low Power Mode
+        // halves it once more.
+        let saving = ProcessInfo.processInfo.isLowPowerModeEnabled
+        if busy != eager || saving != thrifty {
             eager = busy
-            link.preferredFrameRateRange = busy
-                ? CAFrameRateRange(minimum: 48, maximum: 120, preferred: 120)
-                : CAFrameRateRange(minimum: 20, maximum: 60, preferred: 30)
+            thrifty = saving
+            link.preferredFrameRateRange =
+                switch (busy, saving) {
+                case (true, false): CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+                case (true, true): CAFrameRateRange(minimum: 24, maximum: 30, preferred: 30)
+                case (false, false): CAFrameRateRange(minimum: 20, maximum: 60, preferred: 30)
+                case (false, true): CAFrameRateRange(minimum: 15, maximum: 30, preferred: 20)
+                }
         }
     }
 

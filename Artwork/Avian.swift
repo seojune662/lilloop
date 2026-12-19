@@ -19,10 +19,14 @@ struct Avian: Rigging {
         var wingSize: Float = 0.99
         var span: Float = 0.63, pace: Float = 2.91
         var foot: Float = 0.03
+        /// The tip of the bill from the head's pivot, when it is not the
+        /// photograph's (a whole model's: BirdFigure).
+        var bill: UV?
         var ratio: UV { UV(aspect, -1) * height }
     }
     private var s: Study
     private var bill: UV {
+        if let bill = s.bill { return bill }
         let tip: UV =
             switch actor {
             case .penguin: UV(0.993, 0.151)
@@ -112,9 +116,20 @@ struct Avian: Rigging {
         default: break
         }
         Cast.member(actor, stage: .adult, look: .first).tune(&a)
+        // A bird drawn as its whole model is fitted to the model instead.
+        BirdFigure.tune(actor, &a)
         self.s = a
     }
     func build(_ mesh: inout Skin) {
+        if BirdFigure.active(actor) {
+            // Tripo's bird, whole (Cast/BirdFigure.swift): its texture is
+            // the first page, and it is bound where the rig and the bird's
+            // own turns put each bone at rest.
+            let member = Cast.member(actor, stage: .adult, look: .first)
+            let rest = Performer(base: self, member: member, paint: 1).pose(BirdFigure.rest, view: .wall)
+            BirdFigure.bind(&mesh, actor: actor, page: 0, rest: rest)
+            return
+        }
         mesh.loft(
             .trunk, 0, s.hip, s.height, s.profile, across: true, depth: 0.92, maxDepth: 0.157, rows: 68, sides: 30)
         mesh.loft(.head, 0, s.head, s.height, s.skull, depth: 0.81, maxDepth: 0.105, face: s.face, rows: 52, sides: 32)
@@ -160,7 +175,9 @@ struct Avian: Rigging {
         // study landmarks remain the contract for the existing repertoires.
         let liveToy = abs(m.ballGesture) > 0.001 && m.touch > 0
         var objectBill = V(bill.x, bill.y, 0)
-        if liveToy {
+        if liveToy, let model = s.bill {
+            objectBill = V(model.x, model.y, 0)
+        } else if liveToy {
             switch actor {
             case .owl: objectBill = V(0.181, -0.014, 0)
             case .puffin: objectBill = V(0.188, -0.035, 0)

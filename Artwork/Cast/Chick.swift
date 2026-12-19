@@ -390,6 +390,10 @@ struct ChickCast: CastMember {
             let s = Plate.strip(r)
             return (Paint(art, s.u, s.v0, gloss: gloss), s.v0, s.v1)
         }
+        // Tripo's chick brings its own body (BirdFigure): only the things
+        // of its turns are made here.
+        let model = BirdFigure.active(.chick)
+        if !model {
         mesh.remove([.trunk, .neck, .head, .wingL, .wingR, .thighL, .thighR, .calfL, .calfR, .footL, .footR])
 
         // Body, throat and head: three round forms of down that run into
@@ -528,6 +532,7 @@ struct ChickCast: CastMember {
             lift: 0.15, shape: stub, wrap: { _ in Self.wrap(V(-0.8, 0.55, 0.1), head: false) }
         ) { d in 0.010 + 0.008 * Self.step(-0.2, 0.9, simd_dot(d, simd_normalize(V(-0.8, 0.6, 0)))) }
 
+        }
         // Crumbs: a crust with a paler top.
         for (i, bone) in Spare.crumbs.enumerated() {
             let lean = rz(Float(i) * 0.9)
@@ -548,12 +553,14 @@ struct ChickCast: CastMember {
         }
 
         // Feathers on end: long quills kept under the down until a fright.
-        mesh.chickQuills(Spare.quills, page: down, count: 150, salt: 4, width: 0.016, shape: Form.torso, head: false)
-        mesh.chickQuills(Spare.crest, page: down, count: 80, salt: 5, width: 0.011, shape: Form.head, head: true)
+        if !model {
+            mesh.chickQuills(Spare.quills, page: down, count: 150, salt: 4, width: 0.016, shape: Form.torso, head: false)
+            mesh.chickQuills(Spare.crest, page: down, count: 80, salt: 5, width: 0.011, shape: Form.head, head: true)
+        }
     
         buildIndividuality(&mesh, page: paint + 3)
         buildMeadowPlay(&mesh, page: paint + 3)
-        BirdSilhouette.shape(&mesh, actor: .chick)
+        if !model { BirdSilhouette.shape(&mesh, actor: .chick) }
     }
 
     // MARK: Light
@@ -598,10 +605,18 @@ struct ChickCast: CastMember {
     }
 
     func finish(_ sk: inout Skeleton, _ m: LiveMotion) {
+        var air = Air()
+        // Tripo's chick (BirdFigure) opens its own wings as these would be.
+        defer {
+            BirdFigure.finish(&sk, m, actor: .chick, holds: (0..<2).map { side in
+                let beat = side == 0 ? air.beat.x : air.beat.y
+                return BirdFigure.WingHold(
+                    open: sat(side == 0 ? air.wing.x : air.wing.y), raise: max(-1, min(1, (beat - 0.35) / 0.9)))
+            })
+        }
         defer { finishMeadowPlay(&sk, m) }
         defer { finishIndividuality(&sk, m) }
         let t = Float(m.seconds)
-        var air = Air()
         let take = Take(m)
         let w = take?.w ?? 0
         let grounded = (1 - Float(m.air)) * (1 - Float(m.lift)) * (1 - Float(m.grip))
@@ -1327,7 +1342,8 @@ extension ChickCast {
         let peek = a.during(0.48, 0.73)
         let flutter = a.during(0.10, 0.38) * sin(a.t * 19)
         individualityLook(&sk, pitch: -0.14 * wear + 0.15 * peek, yaw: side * 0.22 * sin(a.t * 4) * peek, w: w)
-        let cap = sk.point(.head, Form.skull + V(0, 0.14, 0))
+        // On Tripo's chick (BirdFigure), on its own crown.
+        let cap = sk.point(.head, BirdFigure.crown(.chick).map { $0 + V(0, 0.032, 0) } ?? Form.skull + V(0, 0.14, 0))
         let floor = V(0.27, 0.002, side * 0.055)
         var at = mix3(floor, cap, wear) + V(0, 0.08 * sin(.pi * wear), 0)
         let turn = rz(-0.16 * peek + 0.025 * flutter) * rx(.pi * wear)

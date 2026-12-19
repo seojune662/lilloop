@@ -10,12 +10,18 @@ import LoopCore
             guard let self, self.model.hasBoxes, !self.model.privacy.paused else { return }
             self.closeForBoxPicker()
             if self.model.needsRecording {
-                if CGPreflightScreenCaptureAccess() {
+                if self.model.readsScreen {
+                    if CGPreflightScreenCaptureAccess() {
+                        session.poll(force: true)
+                    } else if let url = URL(
+                        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+                    {
+                        NSWorkspace.shared.open(url)
+                    }
+                } else if AXIsProcessTrusted() {
                     session.poll(force: true)
-                } else if let url = URL(
-                    string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
-                {
-                    NSWorkspace.shared.open(url)
+                } else {
+                    self.model.requestTrust?()
                 }
                 return
             }
@@ -64,9 +70,14 @@ import LoopCore
         // Save the user's choice *before* macOS can ask to quit/reopen.
         // Background polls only check access and never trigger a prompt.
         model.set(\Monitoring.automaticPlatforms, true)
-        if !CGPreflightScreenCaptureAccess() {
+        if model.privacy.reader == .screen {
+            if !CGPreflightScreenCaptureAccess() {
+                closeForBoxPicker()
+                _ = CGRequestScreenCaptureAccess()
+            }
+        } else if !AXIsProcessTrusted() {
             closeForBoxPicker()
-            _ = CGRequestScreenCaptureAccess()
+            model.requestTrust?()
         }
         session.poll(force: true)
     }

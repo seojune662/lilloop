@@ -117,8 +117,21 @@ struct FirefighterCast: CastMember {
         static let borrowed = hose + drops + [stream, splash] + mist
     }
 
+    /// With Tripo's firefighter (CastFigure) the rig takes the model's shoulders and head.
+    func tune(_ study: inout Biped.Study) { CastFigure.tune(&study, .firefighter) }
+
     func build(_ mesh: inout Skin, paint: Int) {
         let kit = Kit(flat: paint, cloth: paint + 1, face: paint + 2)
+        if let whole = CastFigure.whole(.firefighter) {
+            // The whole model wears the helmet, turnout gear, gloves and
+            // boots; the hose, water, fire and every other prop stay ours.
+            props(&mesh, kit)
+            buildIndividuality(&mesh, page: paint + 3)
+            buildQuietKit(&mesh, page: paint + 3)
+            CastFigure.dress(&mesh, whole, rest: Biped(.firefighter).pose(LiveMotion(), view: .wall),
+                             removing: CastFigure.body.union([Part.helmet, Part.lids, Part.fingersL, Part.fingersR]))
+            return
+        }
         // Everything the rig made from the photographs goes: lofted from
         // one side, it has no front. The skeleton under it stays.
         mesh.remove([
@@ -136,6 +149,14 @@ struct FirefighterCast: CastMember {
             Body.limbs(&mesh, kit, near: near)
             Body.glove(&mesh, kit, near: near)
         }
+        props(&mesh, kit)
+
+        buildIndividuality(&mesh, page: paint + 3)
+        buildQuietKit(&mesh, page: paint + 3)
+    }
+
+    /// What the turns hold, spray and light.
+    private func props(_ mesh: inout Skin, _ kit: Kit) {
         Props.nozzle(&mesh, kit, on: Part.nozzle)
         Props.hose(&mesh, kit, on: Part.hose)
         Props.drops(&mesh, on: Part.drops)
@@ -146,9 +167,6 @@ struct FirefighterCast: CastMember {
         Props.bottle(&mesh, kit, on: Part.bottle)
         Props.extinguisher(&mesh, kit, on: Part.extinguisher)
         Props.kitten(&mesh, kit, body: Part.kitten, head: Part.kittenHead, tail: Part.kittenTail)
-    
-        buildIndividuality(&mesh, page: paint + 3)
-        buildQuietKit(&mesh, page: paint + 3)
     }
 
     // MARK: Every frame
@@ -1937,7 +1955,11 @@ extension FirefighterCast {
     private static let individualityColors = Swatches([
         0xE6C992, 0x426B73, 0x70AEB3, 0x628A41, 0xAC753E, 0xF3EFE0, 0x4D392C, 0xCF7861,
     ])
-    func pages() -> [CGImage] { individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + FelinePortrait.pages(.tabby) }
+    func pages() -> [CGImage] {
+        // Tripo's firefighter's texture comes last (CastFigure.dress).
+        individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } + FelinePortrait.pages(.tabby)
+            + [CastFigure.whole(.firefighter)?.page].compactMap { $0 }
+    }
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
         sk.move([.head, .prop0, .prop3], turn: ry(yaw * w) * rz(pitch * w), about: sk.origin(.head))

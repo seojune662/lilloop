@@ -67,10 +67,13 @@ package struct ScreenSample: Sendable {
         touched: Bool, front: Bool
     ) -> Bool {
         let age = now - time
-        if view != exposure { return held || age >= 0.25 }
+        // 사용자 요청(2026-12-20, 배터리): Typing in the front window used to
+        // re-capture it three times a second at full resolution, all day.
+        // A window the character stands in still follows within 0.6 s.
+        if view != exposure { return held || age >= 0.6 }
         if held { return age >= 0.48 }
-        if touched { return age >= 0.33 }
-        if seated { return age >= 1.45 }
-        return age >= (front ? 4.5 : 10)
+        if touched { return age >= (seated ? 0.6 : 2) }
+        if seated { return age >= 2.5 }
+        return age >= (front ? 8 : 20)
     }
 }

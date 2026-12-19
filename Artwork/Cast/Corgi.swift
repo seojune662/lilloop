@@ -11,7 +11,16 @@ struct CorgiCast: CastMember {
         directTouchAndRest(&m)
         directRomps(&m)
     }
+    func tune(_ study: inout Quadruped.Study) { QuadrupedFigure.tune(.corgi, &study) }
     func build(_ mesh: inout Skin, paint: Int) {
+        if let figure = QuadrupedFigure.loaded(.corgi) {
+            // The model is the whole dog; only the things of its turns are made here.
+            buildIndividuality(&mesh, page: paint)
+            buildRomps(&mesh, page: paint)
+            QuadrupedFigure.bind(&mesh, figure, page: paint + 1)
+            AnimalKeepsakes.recordPaws(mesh, actor: .corgi)
+            return
+        }
         AnimalPaws.build(&mesh, actor: .corgi, paint: QuadrupedFinish.paw(paint + 2))
         NaturalAnimalHead.build(&mesh, actor: .corgi, page: paint + 1)
         buildIndividuality(&mesh, page: paint)
@@ -36,7 +45,10 @@ extension CorgiCast {
         0xCBDC48, 0xFFFBEA,
         0x44616C, 0x708A91, 0xB59C78, 0x3E3530, 0xE5D7B9, 0xD6C3A8,
     ])
-    func pages() -> [CGImage] { [Self.individualityColors.page(), NaturalAnimalHead.page(.corgi)].compactMap { $0 } + QuadrupedFinish.pages(.corgi) }
+    func pages() -> [CGImage] {
+        if let figure = QuadrupedFigure.loaded(.corgi) { return [Self.individualityColors.page()].compactMap { $0 } + [figure.page] }
+        return [Self.individualityColors.page(), NaturalAnimalHead.page(.corgi)].compactMap { $0 } + QuadrupedFinish.pages(.corgi)
+    }
 
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
@@ -122,7 +134,7 @@ extension CorgiCast {
             // Lean against the braid without driving the planted soles down.
             sk.moveAll(by: V(lean, 0, 0))
             individualityLook(&sk, pitch: -0.25 * work + 0.11 * pull, w: w)
-            let mouth = sk.point(.head, V(0.17, -0.045, 0))
+            let mouth = sk.point(.head, QuadrupedFigure.lips(.corgi) ?? V(0.17, -0.045, 0))
             let peg = V(0.67, 0.025, 0)
             sk.put(.prop8, at: peg, scale: work * w)
             let end = mix3(V(0.42, 0.025, 0), mouth, a.ramp(0.09, 0.22) * (1 - a.ramp(0.77, 0.87)))
@@ -218,7 +230,8 @@ extension CorgiCast {
 
 // The carried tennis ball follows the fully posed mouth, even without an antic.
 extension CorgiCast {
-    private static let fetchedMouth = V(0.213, -0.024, 0)
+    /// A whole model holds it at its own lips.
+    private static var fetchedMouth: V { QuadrupedFigure.lips(.corgi) ?? V(0.213, -0.024, 0) }
     private func directFetch(_ m: inout LiveMotion) {
         let low = CGFloat(sat(-Float(m.ballGesture)))
         m.load += 0.55 * low

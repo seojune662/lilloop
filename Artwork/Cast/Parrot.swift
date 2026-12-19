@@ -442,6 +442,12 @@ struct ParrotCast: CastMember {
     }
 
     func build(_ mesh: inout Skin, paint: Int) {
+        if BirdFigure.active(.parrot) {
+            // Tripo's macaw brings its own body (BirdFigure); the props are ours.
+            buildProps(&mesh, paint)
+            buildIndividuality(&mesh, page: paint + 2)
+            return
+        }
         mesh.remove([.head, .neck, .thighL, .thighR, .calfL, .calfR, .footL, .footR])
         let mantle=mesh.textile.swatches.count-3
         Plumage.collar(&mesh,page:mantle,length:0.1215,rootRadius:0.083,tipRadius:0.067) { a,t in
@@ -701,6 +707,7 @@ struct ParrotCast: CastMember {
     }
 
     func finish(_ sk: inout Skeleton, _ m: LiveMotion) {
+        defer { BirdFigure.finish(&sk, m, actor: .parrot) }
         defer { BirdMantle.settleWings(&sk,actor:.parrot) }
         defer { finishIndividuality(&sk, m) }
         var x = idle(m)

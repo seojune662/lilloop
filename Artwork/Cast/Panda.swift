@@ -10,7 +10,16 @@ struct PandaCast: CastMember {
         directTouchAndRest(&m)
         directSprawl(&m)
     }
+    func tune(_ study: inout Quadruped.Study) { QuadrupedFigure.tune(.panda, &study) }
     func build(_ mesh: inout Skin, paint: Int) {
+        if let figure = QuadrupedFigure.loaded(.panda) {
+            // The model is the whole bear; only the things of its turns are
+            // made here (the bamboo on paint + 2, as without it).
+            buildIndividuality(&mesh, page: paint)
+            QuadrupedFigure.bind(&mesh, figure, page: paint + 1)
+            Self.sprawlHull.record(mesh)
+            return
+        }
         AnimalPaws.build(&mesh, actor: .panda, paint: QuadrupedFinish.paw(paint + 3))
         NaturalAnimalHead.build(&mesh, actor: .panda, page: paint + 1)
         buildIndividuality(&mesh, page: paint)
@@ -31,7 +40,12 @@ extension PandaCast {
     private static let individualityColors = Swatches([
         0xE6C992, 0x426B73, 0x70AEB3, 0x628A41, 0xAC753E, 0xF3EFE0, 0x4D392C, 0xCF7861,
     ])
-    func pages() -> [CGImage] { [Self.individualityColors.page(), NaturalAnimalHead.page(.panda), WildProps.page()].compactMap { $0 } + QuadrupedFinish.pages(.panda) }
+    func pages() -> [CGImage] {
+        if let figure = QuadrupedFigure.loaded(.panda) {
+            return [Self.individualityColors.page(), figure.page, WildProps.page()].compactMap { $0 }
+        }
+        return [Self.individualityColors.page(), NaturalAnimalHead.page(.panda), WildProps.page()].compactMap { $0 } + QuadrupedFinish.pages(.panda)
+    }
 
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
@@ -115,7 +129,7 @@ extension PandaCast {
             individualityLook(&sk, pitch: -0.30 * work + 0.035 * chew, w: w)
             // The upper cut meets the real lower lip, not the old eye-height
             // reference landmark. The shaft is anchored to the reachable paw.
-            let mouth = sk.point(.head, V(0.242, -0.042, side * 0.010))
+            let mouth = sk.point(.head, (QuadrupedFigure.lips(.panda) ?? V(0.242, -0.042, 0)) + V(0, 0, side * 0.010))
             let rest = V(0.48, 0.19, side * 0.10)
             let relaxed = rz(-0.35 + 0.40 * hold + 0.025 * chew)
             let wanted = mix3(rest, mouth - relaxed * V(0, 0.20, 0), hold)
@@ -163,7 +177,7 @@ extension PandaCast {
             let rub = a.during(0.22, 0.67)
             let sneeze = a.during(0.61, 0.75) * sin(a.t * 21)
             individualityLook(&sk, pitch: -0.16 * rub - 0.14 * sneeze, yaw: side * 0.10 * rub, w: w)
-            let nose = sk.point(.head, V(0.17, -0.032, side * 0.028))
+            let nose = sk.point(.head, (QuadrupedFigure.nose(.panda) ?? V(0.17, -0.032, 0)) + V(0, 0, side * 0.028))
             let hand = individualityHand(
                 &sk, near: near,
                 to: nose + V(-0.02, -0.025, side * (0.025 + 0.025 * sin(a.t * 9) * rub)),
@@ -307,7 +321,7 @@ extension PandaCast {
         case "bambooFlute":
             let play = a.during(0.24, 0.81, soft: 0.12)
             individualityLook(&sk, pitch: -0.13 * play, w: w)
-            let mouth = sk.point(.head, V(0.16, -0.032, 0))
+            let mouth = sk.point(.head, QuadrupedFigure.lips(.panda) ?? V(0.16, -0.032, 0))
             let rest = sk.point(.trunk, V(0.23, 0.03, side * 0.06))
             let at = mix3(rest, mouth, play)
             let turn = rz(0.32) * rx(side * 0.18)
@@ -399,6 +413,10 @@ extension PandaCast {
                 let p = mesh.vertices[Int(index)].point
                 guard let bone = Bone(rawValue: Int(p.w)), !Bone.prop.contains(bone) else { continue }
                 all[bone, default: []].append(V(p.x, p.y, p.z))
+            }
+            // A model bound whole (QuadrupedFigure): its points by the bone each follows.
+            for (bone, points) in QuadrupedFigure.points(mesh) where !Bone.prop.contains(bone) {
+                all[bone, default: []] += points
             }
             let n = 64
             let directions: [V] = (0..<n).map { i in

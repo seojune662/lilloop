@@ -10,6 +10,17 @@ struct Crawler: Rigging {
     let shoulder, hip, head, elbow, wrist, knee, heel: UV
     private let frontHeight: Float
     private let look: Look
+    /// Upper arm and forearm, thigh and shin, as the rig makes them.
+    static let arm = UV(0.17, 0.161), leg = UV(0.189, 0.212)
+    /// From the root to the hips and to the shoulders, and from the
+    /// shoulders to the head's pivot, as the rig stands still.
+    private(set) var pelvisRest, chestRest, neckRest: UV
+    /// How far out the shoulders and the hips are, and where the knees rest.
+    private(set) var shoulderZ: Float = 0.114, hipZ: Float = 0.114 * 0.79
+    private var kneeX: Float = -0.109
+    /// How high the wrists and the knees are over the floor with the
+    /// hands and the knees down.
+    private var palmHeight: Float = 0.029, kneeHeight: Float = 0.065
     init(side: CGImage, look: Look) {
         self.look = look
         ratio = Float(side.width) / Float(side.height)
@@ -30,6 +41,34 @@ struct Crawler: Rigging {
         wrist = xy(limbX[index], 0.905)
         knee = xy(0.421, 0.861)
         heel = xy(0.131, 0.87)
+        let units = UV(ratio, -1) * size, pivot = (shoulder + hip) * 0.5
+        pelvisRest = (hip - pivot) * units
+        chestRest = (shoulder - pivot) * units
+        neckRest = (head - shoulder) * units
+    }
+    /// The same rig laid out for a whole model (Cast/CastFigure.swift): a
+    /// trunk and neck as long, and shoulders and hips as wide, as given,
+    /// and the wrists and the knees as high as the hands and the shins
+    /// under them need.
+    /// The chest and the hips stay as high, and the knees as far ahead of
+    /// the hips, as the photographed rig has them.
+    func wearing(trunk: Float, neck: Float, shoulders: Float, hips: Float, palms: Float, shins: Float) -> Crawler {
+        var c = self
+        let half = max(0.06, trunk / 2), rise = min(chestRest.y, half * 0.8)
+        c.chestRest = UV((half * half - rise * rise).squareRoot(), rise)
+        c.pelvisRest = -c.chestRest
+        c.neckRest = simd_normalize(neckRest) * neck
+        c.shoulderZ = shoulders
+        c.hipZ = hips
+        c.kneeX = kneeX + (c.pelvisRest.x - pelvisRest.x)
+        c.palmHeight = max(palmHeight, palms)
+        c.kneeHeight = min(kneeHeight, max(0.02, shins))
+        return c
+    }
+    /// The rig as the look's photographed side study measures it.
+    init?(look: Look) {
+        guard let side = Art.photo(PortraitPose(.baby, .wall, .travel, tick: 6), look: look)?.image else { return nil }
+        self.init(side: side, look: look)
     }
     private var units: UV { UV(ratio, -1) * size }
     private var pivot: UV { (shoulder + hip) * 0.5 }
@@ -58,23 +97,23 @@ struct Crawler: Rigging {
         let root = UV(
             -0.017 - pull * 0.12 + 0.058 * d.touch,
             0.268 + 0.013 * sin(d.phase * 2) * walk - 0.077 * d.load + 0.148 * pull + 0.054 * d.air - 0.021 * low)
-        let pelvis = root + turned((hip - pivot) * units, angle)
-        let chest = root + turned((shoulder - pivot) * units, angle)
-        let neck = chest + turned((head - shoulder) * units, angle + d.gaze * 0.177)
+        let pelvis = root + turned(pelvisRest, angle)
+        let chest = root + turned(chestRest, angle)
+        let neck = chest + turned(neckRest, angle + d.gaze * 0.177)
         sk.set(.trunk, root, 0, angle, turn: walk * 0.146 * sin(d.phase))
         sk.set(.pelvis, pelvis, 0, angle, turn: -walk * 0.141 * sin(d.phase))
-        sk.length(.neck, chest, neck, 0, simd_length((head - shoulder) * units))
+        sk.length(.neck, chest, neck, 0, simd_length(neckRest))
         sk.set(.head, neck, 0, angle * 0.408 + d.gaze * 0.224 + 0.046 * d.breath, turn: -d.yaw, tilt: 0.061 * d.dtail)
         for near in [false, true] {
             let sign: Float = near ? 1 : -1
-            let z = 0.114 * sign
+            let z = shoulderZ * sign, side = hipZ * sign
             let light: Float = near ? 1 : 0.869
             let stride = 0.76 * (0.69 + 0.31 * d.run)
             let phase = d.cycles + (near ? 0 : 0.5)
             let step = Footfall(phase, duty: 0.539, span: stride, rise: 0.082)
             let rear = Footfall(phase + 0.49, duty: 0.57, span: stride * 0.83, rise: 0.053)
-            let extensionX = (shoulder.x - pivot.x) * units.x
-            var hand = UV(extensionX + step.offset * walk + 0.051 + sign * 0.013, 0.029 + step.height * walk)
+            let extensionX = chestRest.x
+            var hand = UV(extensionX + step.offset * walk + 0.051 + sign * 0.013, palmHeight + step.height * walk)
             hand = mix2(hand, chest + UV(0.177 + 0.071 * sign, -0.164 + d.stretch * 0.12), d.air)
             hand = mix2(hand, (near ? d.hand : d.other) + UV(-0.017 * sign, 0.018), d.grip)
             if near {
@@ -83,17 +122,17 @@ struct Crawler: Rigging {
             }
             let delta = hand - chest
             if simd_length(delta) > 0.36 { hand = chest + 0.36 * simd_normalize(delta) }
-            let elbow = Skeleton.hinge(chest, hand, 0.17, 0.161, -1)
-            sk.length(near ? .armL : .armR, chest, elbow, z, 0.17, gain: light)
-            sk.length(near ? .elbowL : .elbowR, elbow, hand, z, 0.161, gain: light)
+            let elbow = Skeleton.hinge(chest, hand, Self.arm.x, Self.arm.y, -1)
+            sk.length(near ? .armL : .armR, chest, elbow, z, Self.arm.x, gain: light)
+            sk.length(near ? .elbowL : .elbowR, elbow, hand, z, Self.arm.y, gain: light)
             sk.set(near ? .handL : .handR, hand, z, step.toe * walk * 0.417 + 0.88 * pull, gain: light)
-            var leg = UV(-0.109 + rear.offset * walk + 0.018 * sign, 0.065 + rear.height * walk)
+            var leg = UV(kneeX + rear.offset * walk + 0.018 * sign, kneeHeight + rear.height * walk)
             leg = mix2(leg, pelvis + UV(0.073 + 0.099 * sign, -0.105), d.air)
             leg = mix2(leg, pelvis + UV(0.16, -0.118 + 0.08 * sign), pull)
             let ankle = leg + UV(-0.202, 0.009 + 0.031 * rear.height * walk + 0.061 * d.air)
-            sk.length(near ? .thighL : .thighR, pelvis, leg, z * 0.79, 0.189, gain: light)
-            sk.length(near ? .calfL : .calfR, leg, ankle, z * 0.79, 0.212, gain: light)
-            sk.set(near ? .footL : .footR, ankle, z * 0.79, rear.toe * walk * 0.47, gain: light)
+            sk.length(near ? .thighL : .thighR, pelvis, leg, side, Self.leg.x, gain: light)
+            sk.length(near ? .calfL : .calfR, leg, ankle, side, Self.leg.y, gain: light)
+            sk.set(near ? .footL : .footR, ankle, side, rear.toe * walk * 0.47, gain: light)
         }
         return sk
     }

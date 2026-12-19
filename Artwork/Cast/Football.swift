@@ -16,10 +16,13 @@ struct FootballCast: CastMember {
     let kit: SportsKit
     /// A white or pale jersey, drawn without the photographed fold relief.
     private let paleShirt: Bool
+    /// The whole model's knuckles, when the kit is worn on it (FootballModel).
+    private let modelKnuckles: (near: [V], far: [V])?
 
     init(kit: SportsKit = SportsKit()) {
         self.kit = kit
         paleShirt = simd_dot(tint(kit.colors(for: .football).shirt), V(0.299, 0.587, 0.114)) > 0.62
+        modelKnuckles = FootballModel.uses(kit) ? FootballModel.knuckles : nil
     }
 
     private var colors: KitColors { kit.colors(for: .football) }
@@ -151,6 +154,17 @@ struct FootballCast: CastMember {
         else { return }
         study.head.y = study.shoulder.y - (fit.head - fit.shoulder)
         study.shoulderSpan = fit.span
+        // The model's own arms, which are shorter than the uniform made in
+        // code has them: drawn out to that length, jointed where the
+        // model's elbows are, only while a hand holds on, climbs or
+        // touches, through every turn and while the ball is handled, since
+        // every reach the simulation plays was measured for it. Hanging
+        // loose at full length they reached the knees of this stocky body.
+        if let own = FootballModel.arm(model) {
+            study.arm = own
+            study.gripArm = own * ((Biped.adultArm.x + Biped.adultArm.y) / (own.x + own.y))
+            study.reachHandling = true
+        }
     }
 
     /// Plain athletic typesetting, with no team's proprietary number set.
@@ -560,8 +574,8 @@ struct FootballCast: CastMember {
             AthleteTailoring.compact(&mesh)
             let rest = Biped(.football, kit: kit).pose(LiveMotion(), view: .wall)
             if let place = FootballModel.place(model, rest: rest) {
-                mesh.bind(model, page: mesh.textile.swatches.count - 1, follow: FootballModel.follow(model), place: place,
-                          finish: FootballModel.finish)
+                mesh.bind(FootballModel.shouldered(model), page: mesh.textile.swatches.count - 1,
+                          follow: FootballModel.follow(model), place: place, finish: FootballModel.finish)
             }
             return
         }
@@ -1809,12 +1823,23 @@ struct FootballCast: CastMember {
         let curls = [grip.index, grip.middle, grip.rest]
         if grip.size != 1 { sk.put(hand, at: sk.origin(hand), rot: sk.turn(hand), scale: grip.size) }
         let size = V(repeating: grip.size)
+        // The whole model's fingers are each one stiff piece, made half
+        // closed round a ball: they turn at its own knuckles, from there
+        // and less far, to open or close.
+        let knuckles = modelKnuckles.map { near ? $0.near : $0.far }
         for (i, curl) in curls.enumerated() {
-            sk.attach(spare[i], to: hand, at: Finger.knuckles[i] * grip.size, rot: rx(-palm * curl * 1.85), scale: size)
+            let turn = knuckles == nil ? curl * 1.85 : 1.2 * (curl - 0.36)
+            sk.attach(spare[i], to: hand, at: (knuckles?[i] ?? Finger.knuckles[i]) * grip.size, rot: rx(-palm * turn), scale: size)
         }
-        sk.attach(
-            spare[3], to: hand, at: (Finger.knuckles[3] + V(0, 0, palm * 0.004)) * grip.size,
-            rot: ry(-palm * grip.thumb * 1.25) * rz(-grip.thumb * 0.35), scale: size)
+        if let knuckles, knuckles.count > 3 {
+            // The model's thumb is made half in round a ball: it goes in
+            // across the palm or out from there, about the hand's length.
+            sk.attach(spare[3], to: hand, at: knuckles[3] * grip.size, rot: ry(-palm * (grip.thumb - 0.45)), scale: size)
+        } else {
+            sk.attach(
+                spare[3], to: hand, at: (Finger.knuckles[3] + V(0, 0, palm * 0.004)) * grip.size,
+                rot: ry(-palm * grip.thumb * 1.25) * rz(-grip.thumb * 0.35), scale: size)
+        }
         if near, grip.rim > 0.001 {
             let behind = V(0, 0, palm * 0.009) * grip.size, scale = V(repeating: grip.size * grip.rim)
             sk.attach(Spare.rim[0], to: hand, at: behind, scale: scale)
@@ -2728,8 +2753,10 @@ struct FootballCast: CastMember {
         sk.put(.handR, at: reach.end, rot: hold)
     }
 
-    /// The inside of the throwing arm pins the oval against the ribs,
-    /// leaving both gloves free to take alternating holds on the pole.
+    /// Both gloves take alternating holds on the pole, and the oval is
+    /// tucked tight against the belly, under the jersey's front, where it
+    /// stays as the body swings and leans, not held up in the air before
+    /// the chest by arms that are on the pole.
     private func pole(_ sk: inout Skeleton, _ m: LiveMotion, _ grips: inout Grips) {
         let w = ease(Float(m.poleGrip) / 0.94)
         let d = Drive(m, run: 3)
@@ -2741,11 +2768,10 @@ struct FootballCast: CastMember {
             arm(&sk, near: near, wrist: wrist, elbow: V(0.03, -1, sign * 0.18),
                 fingers: V(1, 0.04, -sign * 0.27), palm: V(0, 0, -sign), w)
         }
-        let shoulder = sk.origin(.armR)
-        let crook = sk.origin(.elbowR)
-        let center = V(shoulder.x + 0.104, mixf(shoulder.y - 0.113, crook.y + 0.025, 0.32), -0.059)
-        let laces = V(0.26, 0.62, cos(Float(m.heading)))
-        place(&sk, at: center, ballTurn(V(0.84, 0.54, 0.08), laces: laces), w)
+        let trunk = sk.turn(.trunk)
+        let center = sk.point(.trunk, V(0.113, 0.14, -0.015))
+        let laces = trunk * V(1, -0.2, 0.3 * cos(Float(m.heading)))
+        place(&sk, at: center, ballTurn(trunk * V(0.25, 1, 0), laces: laces), w)
         grips.near = grips.near.toward(grasp, w)
         grips.far = grips.far.toward(grasp, w)
     }

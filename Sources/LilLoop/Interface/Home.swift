@@ -257,7 +257,7 @@ struct BehaviorSwitches: View {
                 )
                 .disabled(!model.hasBoxes && (model.privacy.paused || model.windowStudyStatus != nil))
                 if model.hasBoxes, model.needsRecording, let open = model.onBoxDetails {
-                    Button("화면 기록 설정 열기…", action: open).controlSize(.small)
+                    Button("\(model.boxPermission) 설정 열기…", action: open).controlSize(.small)
                 }
             }
         }

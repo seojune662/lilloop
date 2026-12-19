@@ -113,7 +113,12 @@ package final class Kinetic: @unchecked Sendable {
         let (device, queue) = resources
         let costume: any Rigging
         let pages: [CGImage]
-        if actor == .original {
+        if actor == .original, stage == .baby, CastFigure.uses(.original), let crawler = CastFigure.crawler(look: look) {
+            // Tripo's whole baby on the crawling rig (Cast/CastFigure.swift),
+            // in place of the photographed one and its loft.
+            costume = crawler
+            pages = []
+        } else if actor == .original {
             let age: Stage = stage
             let photo: (Int) -> CGImage? = { step in
                 Art.photo(PortraitPose(age, .wall, .travel, tick: step), look: look)?.image
@@ -124,14 +129,24 @@ package final class Kinetic: @unchecked Sendable {
             pages = [side, front, photo(0) ?? side, photo(12) ?? side]
             costume = age == .baby ? Crawler(side: side, look: look) : Biped(age: age, look: look, side: side)
         } else if actor.modeled || actor == .astronaut || actor == .firefighter || actor == .robot || actor == .knight
-            || (actor == .ninja && NinjaHood.page != nil) {
+            || (actor == .ninja && (NinjaHood.page != nil || CastFigure.uses(.ninja))) {
             // These members replace the entire photographic figure. Sharing only
             // the skeleton avoids six unused atlas pages and a discarded loft.
             costume = Biped(actor)
             pages = []
+        } else if actor.isBird, let skin = BirdFigure.page(actor) {
+            // Tripo's bird, whole, on the shared bird rig (Cast/BirdFigure.swift):
+            // its texture is the only photograph, and no loft is made under it.
+            costume = Avian(actor)
+            pages = [skin]
         } else if actor == .tabby, TabbyModel.page != nil {
             // Tripo's kitten, whole, on the shared rig (Cast/TabbyModel.swift):
             // no photographed coat and no loft under it.
+            costume = Quadruped(actor)
+            pages = []
+        } else if QuadrupedFigure.loaded(actor) != nil {
+            // The other four-legged animals made in Tripo, the same way
+            // (Cast/QuadrupedFigure.swift).
             costume = Quadruped(actor)
             pages = []
         } else {

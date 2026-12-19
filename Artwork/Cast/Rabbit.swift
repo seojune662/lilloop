@@ -240,8 +240,20 @@ struct RabbitCast: CastMember {
 
     // MARK: Building
 
+    func tune(_ study: inout Quadruped.Study) { QuadrupedFigure.tune(.rabbit, &study) }
+
     func build(_ mesh: inout Skin, paint: Int) {
         let p = Paints(page: paint)
+        if let figure = QuadrupedFigure.loaded(.rabbit) {
+            // The model is the whole rabbit, its scut in the rump; only the
+            // things of its turns are made here (the carrot on paint + 4, as
+            // without it).
+            Self.things(&mesh, p)
+            buildIndividuality(&mesh, page: paint + 2)
+            QuadrupedFigure.bind(&mesh, figure, page: paint + 3)
+            AnimalContact.record(mesh, actor: .rabbit, bones: Set(Self.figureBones))
+            return
+        }
         NaturalAnimalHead.rabbitSkull(&mesh, page: paint + 3)
         AnimalCoat.grow(&mesh, actor: .rabbit, bones: [.head], photographicOnly: false)
         mesh.remove([.earL, .earR, .tail0, .footL, .footR, .handL, .handR])
@@ -553,6 +565,12 @@ struct RabbitCast: CastMember {
 
     func finish(_ sk: inout Skeleton, _ m: LiveMotion) {
         defer { finishIndividuality(&sk, m) }
+        // Before the props of the turns are placed (the defer above runs last).
+        defer {
+            if QuadrupedFigure.loaded(.rabbit) != nil {
+                settleFigureOnFloor(&sk, contact: 1 - sat(Float(m.air)), whole: m.act?.name == "flop")
+            }
+        }
         let calm = idle(m)
         guard let take = Take(m), take.w > 0.001 else {
             dress(&sk, m, calm)
@@ -597,6 +615,23 @@ struct RabbitCast: CastMember {
         }
         sk.moveAll(by: extras.hop * take.w, turn: ry(extras.yaw * take.w) * rx(extras.roll * take.w), about: extras.pivot)
         if take.name == "flop" { restFlopContact(&sk, contact: 1 - sat(Float(m.air))) }
+    }
+
+    /// Every bone a whole model (QuadrupedFigure) is bound to.
+    private static let figureBones = Bone.allCases.filter { !Bone.prop.contains($0) }
+    /// The model's trunk, head and ears: what must not go into the floor.
+    private static let figureTrunk = Bone.cloth + [.neck, .head, .earL, .earR] + Bone.tail
+
+    /// A model's belly and flank on the floor, not in it: the code rabbit's
+    /// measures do not know how deep and wide the model is. Its legs are
+    /// left to the turns, so a planted paw is not lifted for them, except
+    /// in a flop, all the way to its feet again: the model's long hind legs,
+    /// folded low under its hips, kneel into the floor as it gets up.
+    private func settleFigureOnFloor(_ sk: inout Skeleton, contact: Float, whole: Bool) {
+        guard contact > 0.001 else { return }
+        let low = AnimalContact.minimum(sk, actor: .rabbit, bones: whole ? Self.figureBones : Self.figureTrunk)
+        guard low.isFinite, low < 0 else { return }
+        sk.moveAll(by: V(0, -low * contact, 0))
     }
 
     /// The belly takes the weight after the roll. Fold each lower leg back
@@ -795,10 +830,13 @@ struct RabbitCast: CastMember {
         // The hind legs kick out behind at the top of it.
         let kick = ease((p - 0.2) / 0.22) * ease((0.86 - p) / 0.25)
         let hips = (sk.origin(.thighL) + sk.origin(.thighR)) * 0.5
+        // A whole model's folded leg kicks out less far, so its skin
+        // does not have to stretch from the haunch to the heel.
+        let reach: Float = QuadrupedFigure.loaded(.rabbit) == nil ? 1 : 0.6
         for near in [true, false] {
             let sign: Float = near ? 1 : -1
             let foot: Bone = near ? .footL : .footR
-            let out = hips + V(-0.29, 0.06 + 0.04 * sign * way, sign * 0.1 + way * 0.09)
+            let out = hips + V(-0.29 * reach, 0.06 + 0.04 * sign * way, sign * 0.1 + way * 0.09)
             let turn = Rotation(simd_slerp(simd_quatf(sk.turn(foot)), simd_quatf(rz(-2.1)), kick))
             sk.hindLeg(near, toe: mix3(sk.origin(foot), out, kick), heel: mixf(Body.heel, 0.5, kick), pole: V(1, 0.4, 0), foot: turn, steady: kick)
         }
@@ -1317,7 +1355,10 @@ extension RabbitCast {
         0xE6C992, 0x426B73, 0x70AEB3, 0x628A41, 0xAC753E, 0xF3EFE0, 0x4D392C, 0xCF7861,
     ])
     func pages() -> [CGImage] {
-        individualityBasePages() + [Self.individualityColors.page(), WildPortrait.page(.rabbit), WildProps.page()].compactMap { $0 } + QuadrupedFinish.pages(.rabbit)
+        if let figure = QuadrupedFigure.loaded(.rabbit) {
+            return individualityBasePages() + [Self.individualityColors.page(), figure.page, WildProps.page()].compactMap { $0 }
+        }
+        return individualityBasePages() + [Self.individualityColors.page(), WildPortrait.page(.rabbit), WildProps.page()].compactMap { $0 } + QuadrupedFinish.pages(.rabbit)
     }
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
@@ -1381,7 +1422,7 @@ extension RabbitCast {
         let pick = ease(sat(phase / 0.23)), drop = ease(sat((phase - 0.47) / 0.25))
         let bow = sin(.pi * sat(phase / 0.78)) * a.during(0.12, 0.82)
         individualityLook(&sk, pitch: -0.52 * bow, w: w)
-        let mouth = sk.point(.head, V(0.13, -0.045, side * 0.02))
+        let mouth = sk.point(.head, (QuadrupedFigure.lips(.rabbit) ?? V(0.13, -0.045, 0)) + V(0, 0, side * 0.02))
         let loose = V(0.28, 0.012, side * 0.13)
         let straw = mix3(mix3(loose, mouth, pick), nest + V(0, 0.04, 0), drop)
         sk.put(.prop22, at: nest, scale: V(1, 0.4 + 0.6 * a.ramp(0.12, 0.82), 1) * (work * w))

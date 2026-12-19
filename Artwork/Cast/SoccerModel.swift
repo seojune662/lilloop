@@ -41,7 +41,9 @@ enum SoccerModel {
         guard let url, let data = try? Data(contentsOf: url), let model = try? RiggedModel(glb: data),
             model.texture != nil, Fit(model) != nil
         else { return nil }
-        return model
+        // The sleeves go with the arms and the hands hang loose, as on
+        // every Mixamo model on our rig (MixamoBinding).
+        return MixamoBinding.relaxed(MixamoBinding.shouldered(model))
     }()
 
     static let fit: Fit? = shared.flatMap(Fit.init)
@@ -150,7 +152,8 @@ enum SoccerModel {
             let thigh: Bone = near ? .thighL : .thighR, calf: Bone = near ? .calfL : .calfR
             place[arm] = .segment(shoulder, elbow, made: made(arm))
             place[elbowBone] = .segment(elbow, wrist, made: made(elbowBone))
-            place[near ? .handL : .handR] = .segment(wrist, knuckle, made: nil)
+            place[near ? .handL : .handR] = MixamoBinding.hand(model, side, wrist: wrist, knuckle: knuckle)
+                ?? .segment(wrist, knuckle, made: nil)
             place[thigh] = .segment(hip, knee, made: made(thigh))
             place[calf] = .segment(knee, ankle, made: made(calf))
             // The model stands with its toes turned out; our boots point

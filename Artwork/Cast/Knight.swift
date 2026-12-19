@@ -20,10 +20,30 @@ struct KnightCast: CastMember {
         static let scabbard = Bone.prop4, sword = Bone.prop5, shield = Bone.prop6
         static let glint = Bone.prop7, burst = Bone.prop8, rag = Bone.prop9, rings = Bone.prop10
         static let zs: [Bone] = [.prop11, .prop12, .prop13]
+        /// Inside Tripo's helmet, seen when its visor is up.
+        static let shade = Bone.prop17
         static let pauldronL = Bone.wristL, pauldronR = Bone.wristR
         static let plume: [Bone] = [.tail0, .tail1, .tail2, .tail3, .tail4, .tail5]
         static let cape: [Bone] = [.cloth0, .cloth1, .cloth2, .cloth3, .cloth4, .cloth5, .cloth6, .cloth7, .cloth8]
     }
+
+    /// Tripo's knight (CastFigure): its helmet's visor comes off the model
+    /// onto the visor's bone and lifts about the rivets at the helmet's
+    /// sides; behind it, a dark face with eyes. In the head's axes as the
+    /// rig stands, measured on the model.
+    private enum Helm {
+        static let model = CastFigure.uses(.knight)
+        static let pivot = V(0.037, 0.037, 0)
+        /// What of the helmet is the visor: from the rivets forward, under
+        /// the brow. What the skin gave mostly to the neck stays, as a chin
+        /// guard would.
+        static func visor(_ i: Int, _ p: V) -> Bool { p.x > 0.03 - 0.3 * max(0, 0.01 - p.y) && p.y < 0.047 && p.y > -0.05 }
+        static let eyeLine = V(0, 0.008, 0)
+        /// Where the hand takes the visor: its near lower corner.
+        static let rim = V(0.09, -0.034, 0.04)
+    }
+    private static var visorPivot: V { Helm.model ? Helm.pivot : Size.visorPivot }
+    private static var eyeLine: V { Helm.model ? Helm.eyeLine : Size.eyeLine }
 
     /// Measures the parts and the poses share, in body heights.
     private enum Size {
@@ -289,13 +309,49 @@ struct KnightCast: CastMember {
         return V(ring.x + a * cos(turn), y, b * sin(turn)) - Size.visorPivot
     }
 
+    /// Behind Tripo's visor: the dark inside of the helmet and two eyes
+    /// in it, which blink and look about as the code knight's do.
+    private func helm(_ mesh: inout Skin, _ t: Tiles) {
+        mesh.orb(Part.shade, t.black, at: V(0.0, 0.01, 0), radii: V(0.042, 0.038, 0.035), rows: 10, sides: 18)
+        for side: Float in [-1, 1] {
+            let turn = side * 0.35
+            let p = V(0.041, 0, side * 0.0155)
+            let out = V(cos(turn), 0, sin(turn))
+            mesh.orb(Part.eyes, t.eye, at: p, radii: V(0.0026, 0.0042, 0.0072), rot: ry(-turn), rows: 8, sides: 16)
+            var iris = t.leather
+            iris.gloss = 0.40
+            mesh.orb(Part.eyes, iris, at: p + out * 0.0024, radii: V(0.0008, 0.0036, 0.0032), rot: ry(-turn), rows: 7, sides: 16)
+            mesh.orb(Part.eyes, t.black, at: p + out * 0.003, radii: V(0.0005, 0.0024, 0.0018), rot: ry(-turn), rows: 6, sides: 12)
+            var reflection = t.eye
+            reflection.light = 1.4
+            reflection.gloss = 0.55
+            mesh.orb(Part.eyes, reflection, at: p + out * 0.0034 + V(0, 0.0012, -0.001),
+                     radii: V(0.0005, 0.0007, 0.0006), rot: ry(-turn), rows: 4, sides: 8)
+        }
+    }
+
     private static func shieldHalf(_ y: Float) -> Float {
         if y >= 0.03 { return 0.118 - 0.012 * ease((y - 0.1) / 0.035) }
         return 0.118 * cos(0.5 * .pi * pow(min(1, (0.03 - y) / 0.205), 1.25))
     }
 
+    /// With Tripo's knight (CastFigure) the rig takes the model's shoulders and head.
+    func tune(_ study: inout Biped.Study) { CastFigure.tune(&study, .knight) }
+
     func build(_ mesh: inout Skin, paint: Int) {
         let t = Tiles(page: paint)
+        if let whole = CastFigure.whole(.knight) {
+            // The whole model wears the armour, helmet and plume; the sword,
+            // its scabbard, the shield, the cape and the turns' effects stay ours.
+            arms(&mesh, t)
+            effects(&mesh, t)
+            cape(&mesh, t)
+            buildIndividuality(&mesh, page: paint + 1)
+            helm(&mesh, t)
+            CastFigure.dress(&mesh, whole, rest: Biped(.knight).pose(LiveMotion(), view: .wall),
+                             lift: CastFigure.Lift(bone: .head, prop: Part.visor, origin: Helm.pivot, keep: Helm.visor))
+            return
+        }
         mesh.remove([
             .head, .neck, .trunk, .pelvis, .gear, .armL, .armR, .elbowL, .elbowR, .handL, .handR, .thighL, .thighR,
             .calfL, .calfR, .footL, .footR,
@@ -1128,7 +1184,9 @@ struct KnightCast: CastMember {
         let lifted: Float = 1.05 * open * w
         show.visor = lifted
         let on = max(take.span(0.35, 1.6, soft: 0.4), take.span(3.1, 5.35, soft: 0.4))
-        let rim = Size.visorPivot + rz(lifted) * Self.visor(0.55, 0.96, out: 0.024)
+        let rim = Helm.model
+            ? Helm.pivot + rz(lifted) * (Helm.rim - Helm.pivot)
+            : Size.visorPivot + rz(lifted) * Self.visor(0.55, 0.96, out: 0.024)
         reach(&sk, near: true, to: sk.point(.head, rim), pole: V(0.1, -1, 0.7), w: on * w)
         show.curlL = mixf(show.curlL, 0.9, on * w)
         // He looks one way and the other.
@@ -1439,12 +1497,13 @@ struct KnightCast: CastMember {
             let part = simd_slerp(simd_quatf(sk.turn(.trunk)), simd_quatf(own), 0.42)
             sk.attach(pad, to: arm, rot: own.transpose * Rotation(part))
         }
-        sk.attach(Part.visor, to: .head, at: Size.visorPivot, rot: rz(show.visor))
+        sk.attach(Part.visor, to: .head, at: Self.visorPivot, rot: rz(show.visor))
+        if Helm.model { sk.attach(Part.shade, to: .head) }
         // The eyes blink, and look where they are told.
         let wink = t / 3.7 - floor(t / 3.7)
         let lid = show.lid ?? (1 - ease(1 - abs(wink - 0.5) / 0.018) * 0.92)
         sk.attach(
-            Part.eyes, to: .head, at: Size.eyeLine + V(0, show.look.y, show.look.x), scale: V(1, max(0.06, lid), 1))
+            Part.eyes, to: .head, at: Self.eyeLine + V(0, show.look.y, show.look.x), scale: V(1, max(0.06, lid), 1))
         sk.attach(Part.fingersL, to: .handL, at: Size.knuckles, rot: rx(show.curlL))
         sk.attach(Part.fingersR, to: .handR, at: Size.knuckles, rot: rx(-show.curlR))
 
@@ -1707,7 +1766,9 @@ extension KnightCast {
     private static let individualityColors = Swatches([
         0xE6C992, 0x426B73, 0x70AEB3, 0x628A41, 0xAC753E, 0xF3EFE0, 0x4D392C, 0xCF7861,
     ])
-    func pages() -> [CGImage] { individualityBasePages() + [Self.individualityColors.page()].compactMap { $0 } }
+    func pages() -> [CGImage] {
+        individualityBasePages() + [Self.individualityColors.page(), CastFigure.whole(.knight)?.page].compactMap { $0 }
+    }
     /// Keep the face details together, including the lids and whiskers already fitted.
     private func individualityLook(_ sk: inout Skeleton, pitch: Float, yaw: Float = 0, w: Float) {
         sk.move([.head, .earL, .earR, .prop0, .prop1], turn: ry(yaw * w) * rz(pitch * w), about: sk.origin(.head))
