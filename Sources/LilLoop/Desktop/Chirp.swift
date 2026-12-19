@@ -1,13 +1,29 @@
 import AVFoundation
+import LoopCore
 
-/// Original, locally synthesized short vowel glide and landing pluck.
+/// Original, locally synthesized pickup calls and landing pluck.
 /// No microphone, voice service, volume change or downloaded sound bank.
 @MainActor
 final class Chirp {
     private var player: AVAudioPlayer?
     private lazy var squeak = Self.wave(rising: true)
     private lazy var pop = Self.wave(rising: false)
-    func up() { play(squeak) }
+    /// Each character's own call (PickupCall), made once and kept.
+    private var calls: [DesktopActor: Data] = [:]
+    /// Make the call ahead of the first grab, off the main thread.
+    func prepare(_ actor: DesktopActor) {
+        guard actor != .original, calls[actor] == nil else { return }
+        Task.detached(priority: .utility) { [weak self] in
+            guard let data = PickupCall.wave(for: actor) else { return }
+            await MainActor.run { self?.calls[actor] = data }
+        }
+    }
+    /// The baby keeps the original vowel glide; everyone else has a call.
+    func up(_ actor: DesktopActor) {
+        guard actor != .original else { return play(squeak) }
+        if calls[actor] == nil { calls[actor] = PickupCall.wave(for: actor) }
+        play(calls[actor] ?? squeak)
+    }
     func down() { play(pop) }
     func stop() { player?.stop(); player = nil }
     private func play(_ data: Data) {

@@ -83,6 +83,13 @@ package struct DesktopOptions: Codable, Sendable, Equatable {
         get { mischief ?? false }
         set { mischief = newValue ? true : nil }
     }
+    /// 사용자 요청(2026-12-19): 미식축구·축구 선수에게 동료 둘이 와서 캐치볼·패스 놀이를
+    /// 한다. Absent means on. See PassingGame.swift and Desktop/PitchPlay.swift.
+    private var squad: Bool?
+    package var playsWithTeammates: Bool {
+        get { squad ?? true }
+        set { squad = newValue ? nil : false }
+    }
     package var actor: DesktopActor?
     package var character: DesktopActor {
         get { actor ?? .original }

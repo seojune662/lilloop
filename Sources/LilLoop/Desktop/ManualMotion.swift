@@ -20,6 +20,12 @@ extension Director {
             at: time, facingRight: headingRight, velocity: velocity, airborne: air, gap: gap,
             gaze: gaze, pressure: pressure, hold: hold, held: held, reaction: impact)
         guided = motor
+        // With the teammates out, the ball is the game's (PitchPlay.swift): none in the lifted hands too.
+        if pitch != nil {
+            var bare = pose
+            bare.hasLooseBall = true
+            return bare
+        }
         return pose
     }
 

@@ -24,6 +24,8 @@ final class Director {
     var parkour: ParkourMove?
     var course: DesktopCourse?
     var free: FreePlay?
+    /// 동료 둘과 캐치볼·패스 놀이 (사용자 요청 2026-12-19). See PitchPlay.swift.
+    var pitch: PitchSession?
     /// The pointer's part in a pass aimed by hand. See ThrowAim.swift.
     let throwAim = ThrowAim()
     var guided: MotionGuide?
@@ -189,6 +191,7 @@ final class Director {
         guard !frozen, model.setup == nil, model.prefs.showCompanion, let display else {
             panel.orderOut(nil)
             panel.clearPortrait()
+            endPitch()  // the teammates go with the character (PitchPlay.swift)
             field = nil; journey = nil; grip = nil; settling = nil; landing = nil; pendingDrop = nil
             voice.stop()
             clearPhysics(); stopPlatforms?()
@@ -201,6 +204,7 @@ final class Director {
         if changedActor || reset {
             guided=nil
             ActionPhotos.shared.prepare(options.character)
+            voice.prepare(options.character)
             if canExplore { PlayToyArt.prepare(options.character.toy) }
             if canExplore { Kinetic.shared.prepare(options.character, stage: model.stage, look: model.look, kit: model.prefs.uniform(for: options.character)) }
         }
@@ -264,6 +268,7 @@ final class Director {
             landing = nil; pendingDrop = nil; accessMaps = []
             stopPlatforms?()
         }
+        syncPitch()  // teammates in or out with the settings (PitchPlay.swift)
         _ = draw(at: CACurrentMediaTime())
         panel.orderFrontRegardless()
         panel.listen()
@@ -464,6 +469,8 @@ final class Director {
             }
             foot = landing?.foot ?? settle.foot; settling = nil
         }
+        // While the teammates are out, the character plays with them instead of free play (PitchPlay.swift).
+        if let delay = displayPitch(at: time, in: yard) { return delay }
         let needsScene = model.reaction?.visitor != nil || model.reaction?.mature == true
         if free != nil && (!canExplore || flight != nil || (needsScene && free?.body.support != nil)) {
             resetPlay()

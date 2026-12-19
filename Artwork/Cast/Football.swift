@@ -336,7 +336,7 @@ struct FootballCast: CastMember {
     // MARK: Building
 
     /// The spare bones, by what they carry.
-    private enum Spare {
+    enum Spare {
         /// Index, middle, the last two together, thumb: near hand, then far.
         static let fingersL: [Bone] = [.prop0, .prop1, .prop2, .prop3]
         static let fingersR: [Bone] = [.prop4, .prop5, .prop6, .prop7]
@@ -381,7 +381,7 @@ struct FootballCast: CastMember {
                                                 (0.070, 0.0478), (hem, 0.0468)]
     }
 
-    private enum Helmet {
+    enum Helmet {
         // Animation contact measures stay fixed while the visible moulding
         // is refined independently by FootballHelmetShape.
         static let centre = V(0.012, 0.058, 0)
@@ -1582,7 +1582,7 @@ struct FootballCast: CastMember {
 
     /// How far each finger is curled, from straight (0) to shut (1), and
     /// how large the hand is drawn.
-    private struct Grip {
+    struct Grip {
         var index: Float, middle: Float, rest: Float, thumb: Float
         var size: Float = 1
         /// How much of the dark edge behind the hand is shown.
@@ -1627,7 +1627,7 @@ struct FootballCast: CastMember {
     // MARK: Timing and flight
 
     /// A place that is each of `keys` at its time and eases from one to the next.
-    private func track(_ t: Float, _ keys: [(Float, V)]) -> V {
+    func track(_ t: Float, _ keys: [(Float, V)]) -> V {
         guard var last = keys.first else { return .zero }
         for key in keys.dropFirst() {
             if t < key.0 { return mix3(last.1, key.1, ease((t - last.0) / max(0.0001, key.0 - last.0))) }
@@ -1636,7 +1636,7 @@ struct FootballCast: CastMember {
         return last.1
     }
     /// The same for a number.
-    private func curve(_ t: Float, _ keys: [(Float, Float)]) -> Float {
+    func curve(_ t: Float, _ keys: [(Float, Float)]) -> Float {
         guard var last = keys.first else { return 0 }
         for key in keys.dropFirst() {
             if t < key.0 { return mixf(last.1, key.1, ease((t - last.0) / max(0.0001, key.0 - last.0))) }
@@ -1645,7 +1645,7 @@ struct FootballCast: CastMember {
         return last.1
     }
     /// A bump: up from `at` over `attack`, then away over `release`.
-    private func pulse(_ t: Float, _ at: Float, _ attack: Float = 0.08, _ release: Float = 0.2) -> Float {
+    func pulse(_ t: Float, _ at: Float, _ attack: Float = 0.08, _ release: Float = 0.2) -> Float {
         ease((t - at) / attack) * (1 - ease((t - at - attack) / release))
     }
 
@@ -1653,7 +1653,7 @@ struct FootballCast: CastMember {
     /// the body it still has. LiveMotion lets go of a turn as a critically
     /// damped spring, at 15 a second, or 30 when the body is off its feet;
     /// this is that curve read the other way.
-    private func lettingGo(_ presence: Float, quickly: Bool) -> Float {
+    func lettingGo(_ presence: Float, quickly: Bool) -> Float {
         guard presence < 1 else { return 0 }
         var low: Float = 0, high: Float = 12
         for _ in 0..<22 {
@@ -1664,7 +1664,7 @@ struct FootballCast: CastMember {
     }
 
     /// Something thrown, under the gravity the simulation uses.
-    private struct Flight {
+    struct Flight {
         static let gravity: Float = 13.4
         var from: V, velocity: V, start: Float
         func at(_ t: Float) -> V {
@@ -1682,17 +1682,17 @@ struct FootballCast: CastMember {
 
     // MARK: Moving the body
 
-    private static let chest: [Bone] = [
+    static let chest: [Bone] = [
         .trunk, .neck, .head, .ball, .armL, .armR, .elbowL, .elbowR, .wristL, .wristR, .handL, .handR,
     ]
-    private static let hips: [Bone] = [.pelvis, .gear, .thighL, .thighR]
-    private static let above: [Bone] = chest + hips
+    static let hips: [Bone] = [.pelvis, .gear, .thighL, .thighR]
+    static let above: [Bone] = chest + hips
 
     /// How the body stands at one moment of a turn, as changes to the way
     /// the rig has it: the hips moved; the chest tipped forward, turned and
     /// tipped to the near side about them; each ankle moved; each heel
     /// raised on its toes by an angle; the knees turned out.
-    private struct Stance {
+    struct Stance {
         var hips = V.zero
         var lean: Float = 0, twist: Float = 0, tilt: Float = 0
         var near = V.zero, far = V.zero
@@ -1702,7 +1702,7 @@ struct FootballCast: CastMember {
 
     /// Puts the body into a stance and stands the legs under it again. The
     /// feet stay where they are unless the stance moves them.
-    private func stand(_ sk: inout Skeleton, _ s: Stance, _ w: Float) {
+    func stand(_ sk: inout Skeleton, _ s: Stance, _ w: Float) {
         guard w > 0.001 else { return }
         let ankles = [sk.origin(.footL), sk.origin(.footR)], soles = [sk.turn(.footL), sk.turn(.footR)]
         sk.move(Self.above, by: s.hips * w)
@@ -1721,12 +1721,12 @@ struct FootballCast: CastMember {
         }
     }
 
-    private func slerp(_ a: Rotation, _ b: Rotation, _ t: Float) -> Rotation {
+    func slerp(_ a: Rotation, _ b: Rotation, _ t: Float) -> Rotation {
         t <= 0 ? a : t >= 1 ? b : Rotation(simd_slerp(simd_quatf(a), simd_quatf(b), t))
     }
 
     /// Axes for a hand whose fingers point along `fingers` and whose palm faces `palm`.
-    private func grasp(_ fingers: V, palm: V, near: Bool) -> Rotation {
+    func grasp(_ fingers: V, palm: V, near: Bool) -> Rotation {
         let y = -simd_normalize(fingers)
         var z = near ? -palm : palm
         z -= simd_dot(z, y) * y
@@ -1740,7 +1740,7 @@ struct FootballCast: CastMember {
     /// forearm if not said) with the palm facing `palm` (the body if not
     /// said). Called again with another place and weight, it goes on from
     /// where the first call left the arm.
-    private func arm(
+    func arm(
         _ sk: inout Skeleton, near: Bool, wrist: V, elbow: V, fingers: V? = nil, palm: V? = nil, _ w: Float
     ) {
         guard w > 0.001 else { return }
@@ -1755,19 +1755,19 @@ struct FootballCast: CastMember {
     }
 
     /// Where the wrist is when the ball at `ball` lies in the palm.
-    private func wrist(for ball: V, fingers: V, palm: V) -> V {
+    func wrist(for ball: V, fingers: V, palm: V) -> V {
         ball - simd_normalize(fingers) * 0.03 - simd_normalize(palm) * 0.062
     }
 
     /// The ball's own axes as it is made: its length, its laces, and across.
-    private static let made: Rotation = {
+    static let made: Rotation = {
         let lie = rz(0.23 - .pi / 2)
         let length = lie * up3, laces = lie * ry(-0.5) * front3
         return Rotation(columns: (length, laces, simd_cross(length, laces)))
     }()
 
     /// Axes for the ball with its length along `axis` and its laces toward `laces`.
-    private func ballTurn(_ axis: V, laces: V = up3) -> Rotation {
+    func ballTurn(_ axis: V, laces: V = up3) -> Rotation {
         let l = simd_normalize(axis)
         var n = laces - simd_dot(laces, l) * l
         if simd_length_squared(n) < 1e-6 { n = simd_cross(l, abs(l.z) < 0.9 ? front3 : right3) }
@@ -1776,12 +1776,12 @@ struct FootballCast: CastMember {
     }
 
     /// The ball somewhere of the turn's choosing, by `w`.
-    private func place(_ sk: inout Skeleton, at p: V, _ r: Rotation, _ w: Float) {
+    func place(_ sk: inout Skeleton, at p: V, _ r: Rotation, _ w: Float) {
         sk.put(.ball, at: mix3(sk.origin(.ball), p, w), rot: slerp(sk.turn(.ball), r, w))
     }
 
     /// Turns the head toward a point, as far as a neck goes.
-    private func look(_ sk: inout Skeleton, at target: V, _ w: Float, most: Float = 0.9) {
+    func look(_ sk: inout Skeleton, at target: V, _ w: Float, most: Float = 0.9) {
         let to = target - sk.point(.head, Helmet.centre)
         guard w > 0.001, simd_length_squared(to) > 1e-6 else { return }
         let ahead = sk.turn(.head) * right3, wanted = simd_normalize(to)
@@ -1793,7 +1793,7 @@ struct FootballCast: CastMember {
 
     /// Against the chest, however the chest has been leant: where the
     /// ball is when both arms are round it.
-    private func hugged(_ sk: Skeleton) -> V {
+    func hugged(_ sk: Skeleton) -> V {
         let mid = (sk.origin(.armL) + sk.origin(.armR)) * 0.5
         let up = simd_normalize(mid - sk.origin(.pelvis))
         let across = simd_normalize(sk.origin(.armL) - sk.origin(.armR))
@@ -1801,7 +1801,7 @@ struct FootballCast: CastMember {
     }
 
     /// How each hand is held, for a turn to change.
-    private struct Grips {
+    struct Grips {
         var near = Grip.loose, far = Grip.hold
     }
 
@@ -2694,7 +2694,8 @@ struct FootballCast: CastMember {
             case "breather": breather(&sk, take, &grips)
             case "fumble": fumble(&sk, take, &grips)
             case "flex": flex(&sk, take, &grips)
-            default: break
+            // The other dances: FootballDances/FootballDances.swift.
+            default: routine(&sk, take, &grips, m)
             }
         }
         if m.poleGrip > 0.001, !m.hasLooseBall { pole(&sk, m, &grips) }

@@ -30,6 +30,9 @@ package struct LiveMotion: Sendable, Equatable {
     /// Fraction of the fetched toy visible between the corgi's jaws.
     package var fetched: CGFloat = 0
     package var ballGesture: CGFloat = 0
+    /// How a soccer ball is struck while `ballGesture` is above zero: 0 is
+    /// a pass with the inside of the boot, 1 a shot through the laces.
+    package var strike: CGFloat = 0
     package var catching: CGFloat = 0
     package var gather: BallGather?
     /// Anchor relative to the soles in body heights, in world coordinates.
@@ -114,6 +117,7 @@ package struct LiveMotion: Sendable, Equatable {
         pose.hasLooseBall = false
         pose.fetched = 0
         pose.ballGesture = 0
+        pose.strike = 0
         pose.catching = 0
         pose.gather = nil
         pose.thrust = 0
@@ -134,6 +138,7 @@ package struct LiveMotion: Sendable, Equatable {
         out.hasLooseBall = f < 0.5 ? hasLooseBall : b.hasLooseBall
         out.fetched = mix(fetched, b.fetched)
         out.ballGesture = mix(ballGesture, b.ballGesture)
+        out.strike = mix(strike, b.strike)
         out.catching = mix(catching, b.catching)
         if let a = gather, let end = b.gather, a.caught == end.caught {
             out.gather = BallGather(

@@ -152,6 +152,20 @@ enum TrickLabels {
             case "breather": "물 마시며 숨 고르기"
             case "fumble": "놓칠 뻔한 공 잡기"
             case "flex": "근육 뽐내기"
+            case "griddy": "그리디 추기"
+            case "dougie": "더기 추기"
+            case "backflip": "백덤블링"
+            case "cartwheel": "옆돌기"
+            case "dab": "댑 하기"
+            case "floss": "플로스 추기"
+            case "ickey": "아이키 셔플 추기"
+            case "robot": "로봇 춤추기"
+            case "naenae": "휩 앤 네네 추기"
+            case "cabbage": "캐비지 패치 추기"
+            case "highstep": "하이스텝 하기"
+            case "horse": "말춤 추기"
+            case "runningman": "러닝맨 추기"
+            case "sprinkler": "스프링클러 추기"
             default: nil
             }
         case .soccer:

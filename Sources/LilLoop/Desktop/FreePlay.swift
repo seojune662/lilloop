@@ -239,6 +239,11 @@ extension Director {
             model.notify(model.roamingNote ?? "돌아다니기를 켜면 함께 놀 수 있습니다.")
             return
         }
+        // The teammates' game has the character (PitchPlay.swift); tricks wait until it is over.
+        if let pitch {
+            model.notify("\(PitchSession.title(for: pitch.actor))\(pitch.actor == .football ? "을" : "를") 끄면 개인기를 할 수 있습니다.")
+            return
+        }
         let now = CACurrentMediaTime()
         if free == nil {
             guard flight == nil, settling == nil, parkour == nil, course == nil else {

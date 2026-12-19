@@ -34,6 +34,8 @@ extension Director {
         guard field != nil, model.setup == nil, options.draggable, previewStart == nil else { return }
         // With the ball up, the button takes hold of the aim and not of the character.
         if beginThrow(at: p) { return }
+        // With the teammates: pressed while it has the ball, an aimed pass (PitchPlay.swift).
+        if pressPitch(at: p) { return }
         course = nil
         stopStudy()
         let now = CACurrentMediaTime()
@@ -45,6 +47,7 @@ extension Director {
 
     func carry(_ pointer: CGPoint, force: Bool = false) {
         if aimThrow(to: pointer) { return }
+        if carryPitch(to: pointer) { return }  // PitchPlay.swift
         guard var hand = grip, field != nil else { return }
         let now = CACurrentMediaTime()
         guard hand.lifted || force || pointer.distance(to: hand.down) >= 3.5 else { return }
@@ -57,7 +60,7 @@ extension Director {
             model.hold()
             parkour = nil
             landing = nil; resting = nil; flight = nil; landingSound = false
-            if options.sounds { voice.up() }
+            if options.sounds { voice.up(options.character) }
         }
         let dt = max(0.008,now-hand.moved)
         let vx = (pointer.x-hand.pointer.x)/dt
@@ -118,6 +121,7 @@ extension Director {
 
     func release(_ p: CGPoint, clicks: Int = 1) {
         if endThrow(at: p) { return }
+        if releasePitch(at: p) { return }  // PitchPlay.swift
         guard let initial = grip else { return }
         if p.distance(to: initial.down) >= 3.5 { carry(p) }
         guard let hand = grip, let yard = field else { grip = nil; return }
@@ -303,6 +307,12 @@ extension Director {
         }.isEnabled = model.explores
         item("장난 모드", on: options.meddles) { director in
             director.model.space(\.meddles, !director.options.meddles)
+        }
+        // 사용자 요청(2026-12-19): 미식축구·축구 선수의 동료 둘 (PitchPlay.swift).
+        if PitchSession.plays(options.character) {
+            item(PitchSession.title(for: options.character), on: options.playsWithTeammates) { director in
+                director.model.space(\.playsWithTeammates, !director.options.playsWithTeammates)
+            }.isEnabled = model.explores
         }
         if model.onBoxes != nil {
             if model.linkedWindow {

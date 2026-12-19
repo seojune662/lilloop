@@ -179,6 +179,15 @@ struct BehaviorSwitches: View {
             if model.space.meddles, !model.trusted, let ask = model.requestTrust {
                 Button("손쉬운 사용 설정 열기…", action: ask).controlSize(.small)
             }
+            // 사용자 요청(2026-12-19): 미식축구·축구 선수의 동료 둘 (Desktop/PitchPlay.swift).
+            if PitchSession.plays(model.space.character) {
+                line(
+                    PitchSession.title(for: model.space.character),
+                    compact ? nil : "공을 가진 선수를 끌면 그쪽으로 패스합니다. 공도 끌어서 던질 수 있습니다.",
+                    Binding(get: { model.space.playsWithTeammates }, set: { model.space(\.playsWithTeammates, $0) })
+                )
+                .disabled(!model.explores)
+            }
             if model.onBoxes != nil {
                 line(
                     "창 안의 글자와 버튼도 밟기", compact && !model.hasBoxes ? nil : model.recognitionNote,

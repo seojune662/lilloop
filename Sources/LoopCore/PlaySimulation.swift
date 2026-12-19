@@ -1489,6 +1489,7 @@ extension PlaySimulation {
     private mutating func poseTrick(_ dt: CGFloat) {
         motor.pose.hasLooseBall = looseBall != nil
         motor.pose.ballGesture = 0
+        motor.pose.strike = 0
         motor.pose.fetched = 0
         motor.pose.catching = 0
         motor.pose.gather = nil
@@ -1579,6 +1580,9 @@ extension PlaySimulation {
             let f = (time - pass.start) / pass.windup
             let reach = f < 1 ? max(0, (f - 0.26) / 0.74) : max(0, 1 - (f - 1) * 1.71)
             motor.pose.ballGesture = reach * reach * (3 - 2 * reach)
+            // A pass against a wall is played with the inside of the boot;
+            // a shot to chase goes through the laces.
+            if actor == .soccer && !pass.banked { motor.pose.strike = 1 }
             if actor == .soccer {
                 // On short passes the return starts before the kicking leg has
                 // completed its follow-through. Ease into the receiving pose.
