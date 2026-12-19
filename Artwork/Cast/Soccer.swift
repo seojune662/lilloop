@@ -10,7 +10,7 @@ struct SoccerCast: CastMember {
     let kit: SportsKit
     init(kit: SportsKit = SportsKit()) { self.kit = kit }
 
-    private enum Ink: Int { case shirt, trim, shorts, socks, number, skin, blush, hair, hairLight, black, white, sole, boot, seam, eye, lip, collar, sclera, nail }
+    private enum Ink: Int { case shirt, trim, shorts, socks, number, skin, blush, hair, hairLight, black, white, sole, boot, seam, eye, lip, collar, sclera, nail, accent }
     private enum Nation: String { case kor, bra, arg, eng, fra, ger, esp, ita, jpn, mex }
     private var nation: Nation {
         guard let id = kit.teamID, id.hasPrefix("soccer-") else { return .kor }
@@ -54,7 +54,14 @@ struct SoccerCast: CastMember {
                          Self.colorMix(skin, 0x9c5447, 0.16), 0x211C18, 0x382D25,
                          0x11171e, 0xf9faf5, 0x29323a, 0x17232c, 0x63707b, 0x34281f,
                          Self.colorMix(skin, 0x743e36, 0.25), collar, 0xBDB9AE,
-                         Self.colorMix(skin, 0xE6D0BF, 0.48)])
+                         Self.colorMix(skin, 0xE6D0BF, 0.48), bootAccent])
+    }
+    /// The plate and studs of the boots: the kit's trim where it is a clear
+    /// colour, otherwise an off-white.
+    private var bootAccent: Int {
+        let trim = colors.trim, l = Self.luma(trim)
+        let c = tint(trim), spread = max(c.x, c.y, c.z) - min(c.x, c.y, c.z)
+        return l > 0.08 && spread > 0.18 ? trim : 0xE9E8E1
     }
     private func ink(_ i: Ink, _ page: Int, gloss: Float = 0) -> Paint {
         swatches.paint(i.rawValue, on: page, gloss: gloss)
@@ -82,8 +89,8 @@ struct SoccerCast: CastMember {
     var grade: Grade {
         var g = Grade()
         g.rim = V4(0.066, 0.084, 0.112, 1)
-        g.light = V4(1.6, 1.15, 1.45, 1.05)
-        g.tone = V4(1.05, 0.98, 0.012, 1.0)
+        g.light = V4(1.6, 1.25, 1.75, 1.05)
+        g.tone = V4(1.10, 0.95, 0.004, 1.0)
         return g
     }
 
@@ -160,9 +167,13 @@ struct SoccerCast: CastMember {
                 case .mex: bands = [0x155441, 0xF1EFE6, 0xB72B37]
                 }
                 for (i, color) in bands.enumerated() { band(CGFloat(i) * 0.038, 0.034, color) }
-                c.setFillColor(Self.cg(Self.colorMix(base, 0xFFFFFF, 0.13)))
-                for x in stride(from: 0.0, through: 1.0, by: 0.025) {
+                // Knitted ribs: a lit crest and a shaded furrow, finer than
+                // the stripes of a woven shirt.
+                for x in stride(from: 0.0, through: 1.0, by: 0.0125) {
+                    c.setFillColor(Self.cg(Self.colorMix(base, 0xFFFFFF, 0.10)))
                     c.fill(CGRect(x: x, y: 0.19, width: 0.004, height: 0.81))
+                    c.setFillColor(Self.cg(Self.colorMix(base, 0x000000, 0.16)))
+                    c.fill(CGRect(x: x + 0.0065, y: 0.19, width: 0.0035, height: 0.81))
                 }
                 return
             }
@@ -406,6 +417,7 @@ struct SoccerCast: CastMember {
                     value *= 1 - 0.025 * tendon
                     value = mix3(value, value * V(0.81, 0.96, 0.91), 0.025 * Self.bump(u - 0.60 - 0.05 * sin(v * 9), 0.007))
                 }
+                value = Self.daylight(value)
                 let q = row * c.bytesPerRow + col * 4
                 bytes[q] = UInt8(sat(value.x) * 255); bytes[q + 1] = UInt8(sat(value.y) * 255)
                 bytes[q + 2] = UInt8(sat(value.z) * 255); bytes[q + 3] = 255
@@ -439,7 +451,7 @@ struct SoccerCast: CastMember {
                     let front = max(0, cos(a))
                     let cheek = Self.bump(y - 0.047, 0.016) * (Self.bump(a - 0.66, 0.26) + Self.bump(a + 0.66, 0.26))
                     let nose = Self.bump(a, 0.13) * Self.bump(y - 0.045, 0.009)
-                    let warmth = min(0.6, 0.50 * cheek + 0.38 * nose)
+                    let warmth = min(0.45, 0.36 * cheek + 0.28 * nose)
                     value = mix3(value, value * V(1.10, 0.89, 0.83), warmth)
                     let underEye = Self.bump(y - 0.0625, 0.0045) * (Self.bump(a - 0.43, 0.20) + Self.bump(a + 0.43, 0.20))
                     value = mix3(value, value * V(0.86, 0.83, 0.90), 0.55 * underEye)
@@ -458,7 +470,20 @@ struct SoccerCast: CastMember {
                     bytes[q] = UInt8(out.x); bytes[q + 1] = UInt8(out.y); bytes[q + 2] = UInt8(out.z)
                 }
             }
+            for row in 0..<height { for col in 0..<width {
+                let q = row * c.bytesPerRow + col * 4
+                let value = Self.daylight(V(Float(bytes[q]), Float(bytes[q + 1]), Float(bytes[q + 2])) / 255)
+                let out = simd_clamp(value, .zero, V(repeating: 1)) * 255
+                bytes[q] = UInt8(out.x); bytes[q + 1] = UInt8(out.y); bytes[q + 2] = UInt8(out.z)
+            } }
         } ?? image
+    }
+
+    /// Skin as it photographs in daylight rather than under a warm lamp:
+    /// a little less saturated, the orange taken out of the mid tones.
+    private static func daylight(_ value: V) -> V {
+        let luma = simd_dot(value, V(0.2126, 0.7152, 0.0722))
+        return mix3(value, V(repeating: luma), 0.12) * V(0.985, 1.0, 1.02)
     }
 
     private var cut: HeadStudy.Cut {
@@ -548,11 +573,12 @@ struct SoccerCast: CastMember {
         static let capFollow: [Float] = [0.12, 0.25, 0.38, 0.51, 0.64, 0.77, 0.90]
         /// How the arms hang from the chest when he simply stands, so a band
         /// only lags behind what the arm does beyond that.
-        /// As the rig hangs them, and as `settleStance` lets them hang.
+        /// As the rig hangs them, and as `settleStance` lets them hang: about
+        /// eleven degrees out from the side, a little behind it.
         static let hangL = simd_quatf(vector: SIMD4<Float>(-0.0611, -0.0194, -0.1107, 0.9918)).normalized
         static let hangR = simd_quatf(vector: SIMD4<Float>(0.0584, -0.0113, -0.0299, 0.9978)).normalized
-        static let restL = simd_quatf(vector: SIMD4<Float>(-0.0882, 0.1953, -0.1325, 0.9677)).normalized
-        static let restR = simd_quatf(vector: SIMD4<Float>(0.1035, -0.2310, -0.0550, 0.9659)).normalized
+        static let restL = simd_quatf(vector: SIMD4<Float>(-0.0941, -0.0126, -0.0312, 0.9950)).normalized
+        static let restR = simd_quatf(vector: SIMD4<Float>(0.0932, -0.0130, -0.0336, 0.9950)).normalized
     }
 
     func build(_ mesh: inout Skin, paint: Int) {
@@ -650,7 +676,37 @@ struct SoccerCast: CastMember {
         return skull(y, asin(max(-0.99, min(0.99, z / half))))
     }
 
+    /// The shared sculpted head is made for figures seen at a larger head
+    /// to body ratio. A footballer is about seven and a half heads tall,
+    /// with a face a little broader for its height, so this player's head
+    /// is drawn smaller and squarer about the top of the neck. Depth, height
+    /// and width, applied to everything on the head, its eyelids and its tail.
+    private static let headScale = V(0.935, 0.845, 0.955)
+
+    /// Applies `headScale` (and a firmer jaw) to every point made since
+    /// `start` that hangs on the head, the eyelids or the tied tail.
+    private func reshapeHead(_ mesh: inout Skin, from start: Int) {
+        let k = Self.headScale
+        let bones: Set<Float> = [Float(Bone.head.rawValue), Float(Part.lids.rawValue), Float(Part.tail.rawValue)]
+        for i in start..<mesh.vertices.count where bones.contains(mesh.vertices[i].point.w) {
+            var p = V(mesh.vertices[i].point.x, mesh.vertices[i].point.y, mesh.vertices[i].point.z)
+            let n = V(mesh.vertices[i].normal.x, mesh.vertices[i].normal.y, mesh.vertices[i].normal.z)
+            var scale = k
+            if mesh.vertices[i].point.w == Float(Bone.head.rawValue) {
+                // The angle of the jaw stands out a little under the ear.
+                let jaw = Self.bump(p.y - 0.017, 0.016) * ease((0.035 - p.x) / 0.04)
+                scale.z *= 1 + 0.055 * jaw
+            }
+            p *= scale
+            let normal = simd_length_squared(n) > 1e-12 ? simd_normalize(n / scale) : n
+            mesh.vertices[i].point = V4(p, mesh.vertices[i].point.w)
+            mesh.vertices[i].normal = V4(normal, mesh.vertices[i].normal.w)
+        }
+    }
+
     private func head(_ mesh: inout Skin, _ p: Int) {
+        let start = mesh.vertices.count
+        defer { reshapeHead(&mesh, from: start) }
         let skin = Paint(p + 8, 0.5, 0.5, gloss: 0.07).finished(.skin)
         let photographed = PortraitMaterial.available
         let portrait = Paint(p + 7, 0.5, 0.5, gloss: 0.09).finished(photographed ? .photograph : .plain)
@@ -741,7 +797,20 @@ struct SoccerCast: CastMember {
 
     private func hair(_ mesh: inout Skin, _ p: Int) {
         let hair = Paint(p + 9, 0.5, 0.5, gloss: cut == .stubble ? 0.03 : 0.10).finished(.hair)
+        let start = mesh.vertices.count
         HeadStudy(.soccer).hair(&mesh, cut: cut, paint: hair)
+        if cut != .stubble {
+            // The head is drawn shorter than the shared study, so give the
+            // hair back some height on top: nothing at the nape, the sides
+            // or the hairline, half a centimetre over the crown.
+            let most: Float = cut == .curls ? 0.0020 : 0.0030
+            for i in start..<mesh.vertices.count {
+                let q = mesh.vertices[i].point, n = V(mesh.vertices[i].normal.x, mesh.vertices[i].normal.y, mesh.vertices[i].normal.z)
+                guard simd_length_squared(n) > 1e-12 else { continue }
+                let lift = most * ease((q.y - 0.084) / 0.046) * ease((q.x + 0.075) / 0.03)
+                mesh.vertices[i].point = V4(V(q.x, q.y, q.z) + simd_normalize(n) * lift, q.w)
+            }
+        }
         if kit.hair == .tied {
             mesh.ball(.head, hair, at: V(-0.031, 0.108, 0), radii: V(0.020, 0.022, 0.019), patch: UV(0.35, 0.45), rings: 24, sides: 28)
             mesh.ball(.head, ink(.trim, p), at: V(-0.048, 0.104, 0), radii: V(0.003, 0.013, 0.013), rings: 12, sides: 18)
@@ -772,15 +841,21 @@ struct SoccerCast: CastMember {
     /// over the trapezius into the deltoids, the body narrows in a V to the
     /// waist and the untucked hem hangs straight over the hips and the seat.
     private func torso(_ y: Float, _ a: Float, out: Float = 0) -> V {
-        let front = profile([(-0.030, 0.074), (0.0, 0.072), (0.035, 0.067), (0.075, 0.062), (0.125, 0.062),
-            (0.17, 0.067), (0.21, 0.071), (0.245, 0.068), (0.272, 0.058), (0.294, 0.045), (0.308, 0.036),
+        // Hung from the chest: a slim cut pinches the waist only a little
+        // and falls straight over the hips and the seat of the shorts.
+        let front = profile([(-0.030, 0.0715), (0.0, 0.0705), (0.035, 0.0672), (0.075, 0.0650), (0.125, 0.0655),
+            (0.17, 0.0685), (0.21, 0.0710), (0.245, 0.0680), (0.272, 0.058), (0.294, 0.045), (0.308, 0.036),
             (0.315, 0.0325), (0.320, 0.030)], y)
-        let back = profile([(-0.030, 0.082), (0.0, 0.081), (0.035, 0.075), (0.07, 0.066), (0.11, 0.061),
-            (0.16, 0.062), (0.205, 0.066), (0.245, 0.064), (0.275, 0.054), (0.297, 0.041), (0.31, 0.034),
+        let back = profile([(-0.030, 0.0805), (0.0, 0.0790), (0.035, 0.0735), (0.07, 0.0660), (0.11, 0.0625),
+            (0.16, 0.0630), (0.205, 0.0660), (0.245, 0.0640), (0.275, 0.054), (0.297, 0.041), (0.31, 0.034),
             (0.315, 0.031), (0.320, 0.029)], y)
-        let width = profile([(-0.030, 0.1025), (-0.010, 0.1004), (0.025, 0.0952), (0.065, 0.0880), (0.115, 0.0880),
-            (0.165, 0.0920), (0.21, 0.097), (0.245, 0.1010), (0.268, 0.1045), (0.282, 0.1055), (0.291, 0.1025),
-            (0.297, 0.0960), (0.302, 0.0870), (0.307, 0.0735), (0.312, 0.0580), (0.316, 0.0450), (0.320, 0.0340)], y)
+        // Over the top the trapezius slopes from the neck at fifteen to
+        // twenty-five degrees, steepening toward the point of the shoulder,
+        // where the sleeve takes over.
+        let width = profile([(-0.030, 0.0995), (-0.010, 0.0985), (0.025, 0.0955), (0.065, 0.0928), (0.115, 0.0925),
+            (0.165, 0.0945), (0.21, 0.0972), (0.245, 0.1003), (0.268, 0.1032), (0.282, 0.1045), (0.288, 0.1040),
+            (0.293, 0.1020), (0.297, 0.0985), (0.3005, 0.0935), (0.304, 0.0860), (0.3085, 0.0740), (0.313, 0.0600),
+            (0.317, 0.0460), (0.320, 0.0340)], y)
         let c = cos(a), s = sin(a), face = pow(max(0, c), 3)
         // Chest and shoulder blades show through a close cut.
         let pec = 0.0032 * Self.bump(y - 0.222, 0.034) * face * (0.35 + 0.65 * abs(s))
@@ -807,14 +882,18 @@ struct SoccerCast: CastMember {
         // Shallow ripples across the front of the waist: they close up into
         // folds when he bends at the hips and the waist joints crowd together.
         let crush = 0.0007 * sin(y * 330 + 0.5) * pow(max(0, c), 2) * Self.bump(y - 0.062, 0.030)
-        return waist + gather + drag + backFold + hem + clavicle + sides + crush
+        // A loose diagonal drag from each armpit toward the middle of the
+        // waist, which the light catches on a match shirt.
+        let diagonal = -0.0012 * Self.bump(y - 0.150 - 0.10 * (abs(s) - 0.75), 0.016) * pow(max(0, c), 1.5)
+            * Self.bump(abs(s) - 0.62, 0.22)
+        return 1.35 * (waist + gather + drag + backFold + hem + clavicle + sides + crush) + diagonal
     }
 
     /// Where the hem falls: a soft curve, a little lower at the front and
     /// lower again at the back than at the sides.
     private func hemLine(_ a: Float) -> Float {
         let c = cos(a), s = sin(a)
-        return -0.028 - 0.0060 * pow(max(0, c), 2) - 0.0110 * pow(max(0, -c), 2) + 0.003 * s * s
+        return -0.019 - 0.0040 * pow(max(0, c), 2) - 0.0100 * pow(max(0, -c), 2) + 0.003 * s * s
     }
 
     private func shirt(_ mesh: inout Skin, _ p: Int) {
@@ -838,9 +917,12 @@ struct SoccerCast: CastMember {
             return torso(hemLine(a) + 0.006 * (1 - v) - 0.0012 * sin(turn), a, out: 0.0011 * cos(turn) + 0.0004)
         }
         neckline(&mesh, p)
+        // A match shirt carries a small number on the middle of the chest
+        // and a large one on the back.
         for back in [false, true] {
+            let top: Float = back ? 0.261 : 0.236, bottom: Float = back ? 0.052 : 0.158, span: Float = back ? 1.65 : 0.66
             surface(&mesh, .trunk, Paint(p + 2, 0.5, 0.5), rows: 16, sides: 18, closed: false, uv: { v, u in UV(1 - u, v) }) { v, u in
-                torso(mixf(back ? 0.261 : 0.248, 0.052, v), (back ? Float.pi : 0) + (u - 0.5) * 1.65, out: 0.0017)
+                torso(mixf(top, bottom, v), (back ? Float.pi : 0) + (u - 0.5) * span, out: 0.0017)
             }
         }
         surface(&mesh, .pelvis, Paint(p + 4, 0.5, 0.5).finished(.woven), rows: 28, sides: 48,
@@ -916,10 +998,12 @@ struct SoccerCast: CastMember {
         bareArm(&mesh, p, near: near)
         palm(&mesh, hand, p, near: near)
         let cloth = Paint(p + 4, 0.5, 0.5, gloss: 0.16).finished(.woven)
-        for section: (top: Float, bottom: Float, rows: Int) in [(0.028, -0.052, 3), (-0.052, -0.146, 26)] {
+        // Match shorts reach a hand's width above the knee.
+        let hem = Self.shortsHem
+        for section: (top: Float, bottom: Float, rows: Int) in [(0.028, -0.052, 3), (-0.052, hem, 32)] {
             let first = mesh.vertices.count
             surface(&mesh, thigh, cloth, rows: section.rows, sides: 48, uv: { v, u in
-                UV(u, (0.028 - mixf(section.top, section.bottom, v)) / 0.174)
+                UV(u, (0.028 - mixf(section.top, section.bottom, v)) / (0.028 - hem))
             }) { v, u in
                 shortsPoint(mixf(section.top, section.bottom, v), (u - 0.5) * 2 * .pi, side: s)
             }
@@ -933,17 +1017,17 @@ struct SoccerCast: CastMember {
         // A turned hem: out over the edge and back up inside.
         surface(&mesh, thigh, cloth, rows: 8, sides: 48, uv: { v, u in UV(u, 0.97 + v * 0.025) }) { v, u in
             let a = (u - 0.5) * 2 * Float.pi, turn = v * .pi
-            return shortsPoint(-0.146 - 0.0013 * sin(turn), a, side: s, out: 0.0010 * cos(turn) - 0.0006 * v)
+            return shortsPoint(hem - 0.0013 * sin(turn), a, side: s, out: 0.0010 * cos(turn) - 0.0006 * v)
         }
         // The lining just inside the opening, in the kit's own colour.
         surface(&mesh, thigh, ink(.shorts, p).finished(.woven), rows: 5, sides: 48) { v, u in
             let a = (u - 0.5) * 2 * Float.pi
-            return shortsPoint(mixf(-0.1455, -0.152, v), a, side: s, out: -0.0024 - 0.0006 * v)
+            return shortsPoint(mixf(hem + 0.0005, hem - 0.006, v), a, side: s, out: -0.0024 - 0.0006 * v)
         }
         // The outward number wraps with the shorts, without a rectangular badge.
         surface(&mesh, thigh, Paint(p + 6, 0.5, 0.5), rows: 6, sides: 8, closed: false,
                 uv: { v, u in UV(1 - u, v) }) { v, u in
-            let y = mixf(-0.065, -0.123, v), a = s * Float.pi / 2 + (u - 0.5) * 0.7
+            let y = mixf(-0.088, -0.146, v), a = s * Float.pi / 2 + (u - 0.5) * 0.7
             return shortsPoint(y, a, side: s, out: 0.0011)
         }
         bareLeg(&mesh, p, near: near)
@@ -951,15 +1035,19 @@ struct SoccerCast: CastMember {
         boot(&mesh, p, bone: foot)
     }
 
+    /// Where the shorts end on the thigh's own axis.
+    private static let shortsHem: Float = -0.176
+
     private func shortsPoint(_ y: Float, _ a: Float, side: Float, out: Float = 0) -> V {
-        let r = max(0.0005, profile([(-0.146, 0.0458), (-0.122, 0.0486), (-0.072, 0.0536),
-            (-0.023, 0.0492), (0.010, 0.0442), (0.028, 0.016)], y))
+        let hem = Self.shortsHem
+        let r = max(0.0005, profile([(hem, 0.0478), (-0.150, 0.0490), (-0.110, 0.0522), (-0.072, 0.0540),
+            (-0.023, 0.0496), (0.010, 0.0446), (0.028, 0.016)], y))
         let c = cos(a), s = sin(a)
         let fold = shortsFold(y, a, side: side)
-        let quad = 0.0018 * Self.bump(y + 0.075, 0.055) * pow(max(0, c), 3)
+        let quad = 0.0018 * Self.bump(y + 0.080, 0.060) * pow(max(0, c), 3)
         // Loose at the hem, a touch longer at the back.
-        let flare = 0.0016 * Self.bump(y + 0.146, 0.020)
-        return V((r + fold + quad + flare + out) * c, y + 0.0025 * c * Self.bump(y + 0.146, 0.012),
+        let flare = 0.0016 * Self.bump(y - hem, 0.022)
+        return V((r + fold + quad + flare + out) * c, y + 0.0025 * c * Self.bump(y - hem, 0.012),
                  (r * 0.95 + fold + flare + out) * s)
     }
 
@@ -968,31 +1056,44 @@ struct SoccerCast: CastMember {
     private func shortsFold(_ y: Float, _ a: Float, side: Float) -> Float {
         let c = cos(a), s = sin(a)
         let pull = Self.bump(y + 0.042 - 0.027 * c, 0.010) * pow(max(0, -side * s), 3)
-        let pleat = Self.bump(a - side * 1.1, 0.18) * Self.bump(y + 0.07, 0.055)
-        let hang = sin(5 * a + side * 1.3) * Self.bump(y + 0.128, 0.020)
+        let pleat = Self.bump(a - side * 1.1, 0.18) * Self.bump(y + 0.085, 0.065)
+        let hang = sin(5 * a + side * 1.3) * Self.bump(y - Self.shortsHem - 0.018, 0.022)
         return -0.0015 * pull - 0.0012 * pleat + 0.0009 * hang
     }
 
-    /// Set in at the shoulder and cut close: the cloth runs on from the
-    /// slope of the shoulders over the deltoid and stays on the arm, with
-    /// a little slack under the arm and at the hem. No pad, no puff.
+    /// Set in at the shoulder and cut close. The top of the sleeve is a
+    /// closed cap that starts inside the shirt on the arm's own axis: from
+    /// there it runs on at the slope of the shoulders and turns down over
+    /// the round of the deltoid, so the outline goes from the neck to the
+    /// arm in one curve and the seam is simply where the sleeve comes out
+    /// of the body, at the point of the shoulder on the outside, lower round
+    /// the front and the back and hidden under the arm. It never stands on
+    /// the shoulder as a dome or a pad. Below the deltoid the cloth hangs on
+    /// the arm, a little clear of it at the hem.
     private func sleeve(_ mesh: inout Skin, _ bone: Bone, _ p: Int, side: Float) {
-        // Radius about a centre that sits toward the neck at the top, so the
-        // cap continues the slope of the shoulders instead of standing on it.
-        let shape: [(Float, Float)] = [(-0.088, 0.0352), (-0.070, 0.0361), (-0.050, 0.0378), (-0.030, 0.0394),
-            (-0.020, 0.0410), (-0.011, 0.0410), (-0.004, 0.0386), (0.001, 0.0330), (0.0045, 0.0240), (0.0067, 0.0130), (0.008, 0.0005)]
+        let top: Float = 0.0153, deltoid: Float = -0.0418, hem: Float = -0.090
+        let shape: [(Float, Float)] = [(-0.090, 0.0353), (-0.075, 0.0357), (-0.060, 0.0364), (deltoid, 0.0371)]
+        // The cap: from its top, just under the shirt, it falls at the slope
+        // of the shoulders (the arm hangs out a little, so on the arm's own
+        // axes it is steeper) and turns down over the deltoid until it runs
+        // straight down the arm.
+        let full = through(shape, deltoid)
+        func capRadius(_ y: Float) -> Float { full * (1 - pow(sat((y - deltoid) / (top - deltoid)), 2.2)) }
         func at(_ y: Float, _ a: Float, out: Float = 0) -> V {
-            let c = cos(a), s = sin(a)
-            let inward = 0.017 * ease((y + 0.035) / 0.040)
-            // The deltoid bulges outward and a little forward; the cloth
-            // under the arm gathers.
-            let delt = 0.0016 * Self.bump(y + 0.032, 0.018) * pow(max(0, side * s * 0.8 + c * 0.35), 2)
-            let slack = -0.0012 * Self.bump(y + 0.052, 0.018) * pow(max(0, -side * s), 3)
-            let drape = 0.0009 * cos(3 * a + y * 80) * Self.bump(y + 0.076, 0.016)
-            let radius = max(0.0005, profile(shape, y)) + out + delt + slack + drape
-            // Seen from the side the cap is shallower than it is broad.
-            let deep = 1 - 0.09 * Self.bump(y + 0.004, 0.026)
-            return V(radius * c * deep, y, radius * s - side * inward)
+            let c = cos(a), s = sin(a), lat = side * s
+            let base = y > deltoid ? capRadius(y) : through(shape, y)
+            // The deltoid fills it out and a little forward; the cloth under
+            // the arm gathers; the hem hangs in soft waves.
+            let delt = 0.0014 * Self.bump(y + 0.030, 0.018) * pow(max(0, lat * 0.8 + c * 0.35), 2)
+            let slack = -0.0010 * Self.bump(y + 0.056, 0.016) * pow(max(0, -lat), 3)
+            let drape = 0.0010 * cos(3 * a + y * 80) * Self.bump(y + 0.080, 0.016)
+                + 0.0006 * sin(5 * a + 1.3) * Self.bump(y + 0.086, 0.008)
+            // The triceps fills the back of the sleeve toward the hem.
+            let triceps = 0.0016 * pow(max(0, -c), 2) * ease((-0.058 - y) / 0.022)
+            let radius = max(0, base + (out + delt + slack + drape + triceps) * min(1, base / 0.012))
+            // The top of the arm is a little narrower front to back.
+            let deep = 1 - 0.07 * Self.bump(y + 0.006, 0.024)
+            return V(radius * c * deep, y, radius * s)
         }
         let cloth = Paint(p + 3, 0.5, 0.5, gloss: 0.10).finished(.woven)
         let start = mesh.vertices.count
@@ -1008,18 +1109,20 @@ struct SoccerCast: CastMember {
                 mesh.vertices[i].point.w = Float(bands[band].rawValue)
             }
         }
+        // The page runs from the top of the cap to the hem, so the cuff
+        // bands stay at the cuff.
         surface(&mesh, bone, cloth, rows: 40, sides: 48, uv: { v, u in UV(u, v) }) { v, u in
-            at(mixf(0.008, -0.088, v), (u - 0.5) * 2 * .pi)
+            at(mixf(top, hem, v), (u - 0.5) * 2 * Float.pi)
         }
         // A small turned-under hem retains each team's existing cuff bands.
         surface(&mesh, bone, cloth, rows: 8, sides: 48, uv: { v, u in UV(u, 0.97 + v * 0.025) }) { v, u in
             let a = (u - 0.5) * 2 * Float.pi, turn = v * .pi
-            return at(-0.087 - 0.0012 * sin(turn), a, out: 0.0009 * cos(turn) - 0.0005 * v)
+            return at(hem + 0.001 - 0.0012 * sin(turn), a, out: 0.0009 * cos(turn) - 0.0005 * v)
         }
         for i in 0..<64 where i % 2 == 0 {
             let u = Float(i) / 64, a = (u - 0.5) * 2 * Float.pi, b = a + 2 * .pi / 64 * 0.65
             let thread = Paint(p + 3, u, 0.92).finished(.woven)
-            mesh.rod(bone, thread, from: at(-0.082, a, out: 0.0004), to: at(-0.082, b, out: 0.0004), radius: 0.00024, sides: 5)
+            mesh.rod(bone, thread, from: at(hem + 0.006, a, out: 0.0004), to: at(hem + 0.006, b, out: 0.0004), radius: 0.00024, sides: 5)
         }
     }
 
@@ -1039,11 +1142,13 @@ struct SoccerCast: CastMember {
             if s <= 0.1885 { return (rings[2], 0.181) }
             return (lower, elbow)
         }
-        // Front to back, then across, along the arm.
-        let deep: [(Float, Float)] = [(0.060, 0.0335), (0.090, 0.0330), (0.116, 0.0318), (0.140, 0.0290), (0.166, 0.0262),
-            (0.190, 0.0262), (0.215, 0.0262), (0.245, 0.0242), (0.275, 0.0212), (0.300, 0.0186), (0.318, 0.0172), (0.330, 0.0166)]
-        let wide: [(Float, Float)] = [(0.060, 0.0318), (0.090, 0.0300), (0.116, 0.0288), (0.140, 0.0276), (0.166, 0.0284),
-            (0.190, 0.0294), (0.215, 0.0286), (0.245, 0.0248), (0.275, 0.0198), (0.300, 0.0156), (0.318, 0.0133), (0.330, 0.0123)]
+        // Front to back, then across, along the arm: a lean player's arm,
+        // about thirty-two centimetres round the biceps and nine across the
+        // top of the forearm.
+        let deep: [(Float, Float)] = [(0.060, 0.0302), (0.090, 0.0294), (0.116, 0.0281), (0.140, 0.0259), (0.166, 0.0236),
+            (0.190, 0.0233), (0.215, 0.0230), (0.245, 0.0214), (0.275, 0.0192), (0.300, 0.0175), (0.318, 0.0166), (0.330, 0.0162)]
+        let wide: [(Float, Float)] = [(0.060, 0.0286), (0.090, 0.0268), (0.116, 0.0256), (0.140, 0.0245), (0.166, 0.0251),
+            (0.190, 0.0256), (0.215, 0.0248), (0.245, 0.0220), (0.275, 0.0183), (0.300, 0.0148), (0.318, 0.0130), (0.330, 0.0121)]
         func window(_ s: Float, _ a: Float, _ b: Float, _ c: Float, _ d: Float) -> Float {
             ease((s - a) / (b - a)) * (1 - ease((s - c) / (d - c)))
         }
@@ -1130,10 +1235,12 @@ struct SoccerCast: CastMember {
             if s <= 0.250 { return (rings[2], 0.242) }
             return (lower, knee)
         }
-        let deep: [(Float, Float)] = [(0.118, 0.0418), (0.146, 0.0406), (0.172, 0.0382), (0.196, 0.0350), (0.214, 0.0330),
-            (0.226, 0.0326), (0.240, 0.0314), (0.256, 0.0326), (0.272, 0.0346), (0.290, 0.0362)]
-        let wide: [(Float, Float)] = [(0.118, 0.0408), (0.146, 0.0396), (0.172, 0.0370), (0.196, 0.0340), (0.214, 0.0326),
-            (0.226, 0.0320), (0.240, 0.0308), (0.256, 0.0314), (0.272, 0.0328), (0.290, 0.0338)]
+        // The knee is narrower than the thigh above it, about ten
+        // centimetres across, so a bent knee is not a ball.
+        let deep: [(Float, Float)] = [(0.118, 0.0418), (0.146, 0.0404), (0.172, 0.0374), (0.196, 0.0332), (0.214, 0.0304),
+            (0.226, 0.0298), (0.240, 0.0291), (0.256, 0.0308), (0.272, 0.0336), (0.290, 0.0358)]
+        let wide: [(Float, Float)] = [(0.118, 0.0408), (0.146, 0.0392), (0.172, 0.0360), (0.196, 0.0322), (0.214, 0.0297),
+            (0.226, 0.0290), (0.240, 0.0283), (0.256, 0.0297), (0.272, 0.0320), (0.290, 0.0336)]
         func shape(_ s: Float, _ a: Float) -> (p: V, dark: Float, d: Float) {
             func lobe(_ toward: Float, _ power: Float) -> Float { pow(max(0, cos(a - toward)), power) }
             let bump = Self.bump
@@ -1202,8 +1309,8 @@ struct SoccerCast: CastMember {
         let first = mesh.vertices.count, rows = 30, sides = 36
         func at(_ y: Float, _ a: Float, out: Float = 0) -> V {
             let c = cos(a), s = sin(a)
-            let r = through([(-0.218, 0.0238), (-0.19, 0.0246), (-0.16, 0.0278), (-0.125, 0.0326), (-0.095, 0.0366),
-                             (-0.072, 0.0384), (-0.055, 0.0378), (-0.045, 0.0372)], y)
+            let r = through([(-0.250, 0.0226), (-0.218, 0.0236), (-0.19, 0.0246), (-0.16, 0.0278), (-0.125, 0.0326),
+                             (-0.095, 0.0366), (-0.072, 0.0384), (-0.055, 0.0378), (-0.045, 0.0372)], y)
             // The guard flattens the front and stands a little proud of it.
             let guardZone = ease((y + 0.172) / 0.02) * (1 - ease((y + 0.058) / 0.014))
             let plate = guardZone * pow(max(0, c), 6) * 0.0016 - guardZone * pow(max(0, c), 2) * Self.bump(abs(s) - 0.7, 0.25) * 0.0012
@@ -1214,20 +1321,26 @@ struct SoccerCast: CastMember {
             let rr = r + plate + calfHeads + rib + out
             return V(rr * c - 0.0025 * Self.bump(y + 0.13, 0.08), y, rr * s * 0.97)
         }
-        let cloth = Paint(p + 5, 0.5, 0.5, gloss: 0.06).finished(.woven)
-        surface(&mesh, calf, cloth, rows: rows, sides: sides, uv: { v, u in UV(u, v) }) { v, u in
-            at(mixf(-0.045, -0.218, v), (u - 0.5) * 2 * .pi)
+        let cloth = Paint(p + 5, 0.5, 0.5, gloss: 0.03).finished(.woven)
+        // Down into the low boot, and closed at the foot.
+        let foot: Float = -0.250
+        surface(&mesh, calf, cloth, rows: rows, sides: sides, uv: { v, u in UV(u, min(1, v * 0.205 / 0.173)) }) { v, u in
+            at(mixf(-0.045, foot, v), (u - 0.5) * 2 * .pi)
         }
         // Wrinkles gather at the ankle where the sock meets the boot.
         for k in first..<mesh.vertices.count {
             let j = (k - first) / (sides + 1)
-            let y = mixf(-0.045, -0.218, Float(j) / Float(rows))
+            let y = mixf(-0.045, foot, Float(j) / Float(rows))
             let gather = Self.bump(y + 0.200, 0.014)
             let a = (Float((k - first) % (sides + 1)) / Float(sides) - 0.5) * 2 * Float.pi
             let heads = Self.bump(y + 0.085, 0.024) * (pow(max(0, cos(a - .pi + side * 0.45)), 4) + pow(max(0, cos(a - .pi - side * 0.55)), 4))
             let parting = Self.bump(y + 0.092, 0.022) * pow(max(0, -cos(a)), 24)
             let under = Self.bump(y + 0.128, 0.020) * pow(max(0, -cos(a)), 2)
             mesh.vertices[k].normal.w *= (1 - 0.08 * gather) * (1 + 0.05 * heads - 0.07 * parting - 0.05 * under)
+        }
+        surface(&mesh, calf, cloth, rows: 3, sides: sides, uv: { _, u in UV(u, 1) }) { v, u in
+            let ring = at(foot, (u - 0.5) * 2 * .pi)
+            return V(ring.x * (1 - v), foot - 0.006 * sin(v * .pi / 2), ring.z * (1 - v))
         }
         // The turned top of the sock, rolled once.
         surface(&mesh, calf, cloth, rows: 8, sides: sides, uv: { v, u in UV(u, 0.01 * v) }) { v, u in
@@ -1370,15 +1483,68 @@ struct SoccerCast: CastMember {
         cap(.armR, Part.capR, rest: simd_slerp(Part.hangR, Part.restR, still))
     }
 
+    /// A modern low boot on the last of `Footwear(.cleat)`, which the ball
+    /// play measures against, and inside its outline: a narrow heel cupped
+    /// by a low counter, an instep laced in the colour of the boot, a long
+    /// slim toe and a thin plate on small studs in a brighter colour. No
+    /// maker's marks.
     private func boot(_ mesh: inout Skin, _ p: Int, bone: Bone) {
-        let shoe = Footwear(.cleat)
-        let black = Paint(p + 10, 0.25, 0.25, gloss: 0.22)
-        surface(&mesh, bone, black, rows: 38, sides: 32, closed: false,
-                uv: { v, u in UV(0.02 + 0.46 * u, 0.02 + 0.46 * v) }) { v, u in
-            shoe.point(v, (u - 0.5) * .pi)
+        let last = Footwear(.cleat), plate: Float = 0.0075
+        func station(_ v: Float) -> (x: Float, w: Float, h: Float) {
+            let w = profile([(0, 0.0001), (0.035, 0.50), (0.12, 0.60), (0.28, 0.62), (0.45, 0.68), (0.62, 0.83),
+                             (0.73, 0.86), (0.85, 0.78), (0.95, 0.50), (1, 0.0001)], v)
+            let h = profile([(0, 0.03), (0.04, 0.42), (0.10, 0.54), (0.20, 0.60), (0.30, 0.70), (0.42, 0.62),
+                             (0.55, 0.45), (0.70, 0.33), (0.84, 0.26), (0.94, 0.17), (1, 0.03)], v)
+            return (mixf(last.heel, last.toe, v), last.width * max(0.0001, w), last.height * max(0.01, h))
         }
-        shoe.build(&mesh, bone, upper: black, sole: ink(.sole, p, gloss: 0.25).finished(.rubber),
-            thread: ink(.white, p).finished(.woven), trim: ink(.trim, p))
+        func floorAt(_ v: Float) -> Float {
+            last.floor + 0.004 * ease((v - 0.73) / 0.27) + 0.0018 * ease((0.08 - v) / 0.08)
+        }
+        func upper(_ v: Float, _ a: Float, out: Float = 0) -> V {
+            let s = station(v), c = cos(a)
+            return V(s.x, floorAt(v) + plate * 0.55 + s.h * pow(max(0, c), 0.95), s.w * sin(a)) + V(0, c, sin(a)) * out
+        }
+        let leather = Paint(p + 10, 0.25, 0.25, gloss: 0.30)
+        let accent = ink(.accent, p, gloss: 0.30).finished(.rubber)
+        surface(&mesh, bone, leather, rows: 40, sides: 30, closed: false,
+                uv: { v, u in UV(0.02 + 0.46 * u, 0.02 + 0.46 * v) }) { v, u in upper(v, (u - 0.5) * .pi) }
+        // A firmer counter cups the heel, a shade glossier than the upper.
+        surface(&mesh, bone, Paint(p + 10, 0.25, 0.25, gloss: 0.42), rows: 8, sides: 24, closed: false,
+                uv: { v, u in UV(0.02 + 0.46 * u, 0.02 + 0.1 * v) }) { v, u in
+            let a = (u - 0.5) * 2.9
+            let q = upper(0.17 * v, a, out: 0.0006)
+            return V(q.x, min(q.y, floorAt(0) + plate * 0.7 + 0.020 + 0.006 * cos(a)), q.z)
+        }
+        // The plate: thin, a little proud of the upper all round, sitting a
+        // little into the ground with the studs.
+        surface(&mesh, bone, accent, rows: 44, sides: 22) { v, u in
+            let a = 2 * Float.pi * u, s = station(v)
+            let y = floorAt(v) - 0.003 + plate * (0.5 + 0.5 * copysign(pow(abs(cos(a)), 0.48), cos(a)))
+            return V(s.x, y, s.w * 1.06 * copysign(pow(abs(sin(a)), 0.42), sin(a)))
+        }
+        // Small conical studs: four under the heel, seven under the ball of
+        // the foot and the toes. Their tips stay where the old ones stood.
+        let studs = ink(.sole, p, gloss: 0.2).finished(.rubber)
+        let stud: [(y: Float, r: Float)] = [(0, 0.0001), (0.0005, 0.0024), (0.002, 0.0031), (0.007, 0.0046)]
+        for (v, across) in [(Float(0.10), Float(0.58)), (0.23, 0.60), (0.57, 0.64), (0.69, 0.66), (0.81, 0.60)] {
+            let s = station(v)
+            for side: Float in [-1, 1] {
+                mesh.lathe(bone, studs, at: V(s.x, floorAt(v) - 0.008, s.w * side * across), profile: stud, sides: 8)
+            }
+        }
+        mesh.lathe(bone, studs, at: V(station(0.92).x, floorAt(0.92) - 0.008, 0), profile: stud, sides: 8)
+        // Laces in the colour of the boot, across the instep.
+        let thread = ink(.sole, p, gloss: 0.12).finished(.woven), rows = 5
+        for side: Float in [-1, 1] {
+            for i in 0..<rows {
+                let v = 0.37 + 0.20 * Float(i) / Float(rows), step: Float = 0.20 / Float(rows)
+                let path = (0...10).map { j -> V in
+                    let q = Float(j) / 10
+                    return upper(v + q * step, side * 0.50 * (1 - 2 * q), out: 0.0007 + (side > 0 ? 0.0010 * sin(q * .pi) : 0))
+                }
+                mesh.aerialTube(bone, thread, path, radius: 0.00085)
+            }
+        }
     }
 
     private static let radius: Float = 0.071
@@ -1492,6 +1658,10 @@ struct SoccerCast: CastMember {
         return ease(idle) * (1 - busy)
     }
 
+    /// Shoulder to wrist of an arm hanging at rest: the elbow bent by
+    /// about fifteen degrees.
+    private static let restReach: Float = 0.326
+
     /// A footballer at rest stands with the feet a little apart, under the
     /// edges of the shoulders, the soles flat, not with the heels together.
     /// Call first in `finish`, before anything reads where the feet are.
@@ -1503,20 +1673,20 @@ struct SoccerCast: CastMember {
             sk.move(leg, turn: out, about: sk.origin(leg[0]))
             sk.swivel(leg[2], out.transpose)
         }
-        // The arms hang as a fit player's do: the upper arm turned in a
-        // little, so the softly bent elbow brings the hand to the side of the
-        // thigh; a finger's width clear of the shirt; the forearm turned so
-        // the palm faces the thigh and a little back, the thumb in front.
+        // The arms hang as a fit player's do in the photographs: nearly
+        // straight from the shoulder, the elbow a little behind the side of
+        // the ribs and just clear of the shirt, softly bent, so the hand
+        // hangs beside the thigh at the height of the shorts, the palm to
+        // the thigh and turned a little back, the thumb in front.
         let chest = sk.turn(.trunk)
-        for (sign, arm) in [(Float(1), [Bone.armL, .elbowL, .handL]), (-1, [.armR, .elbowR, .handR])] {
-            let shoulder = sk.origin(arm[0]), upper = sk.turn(arm[0])
-            sk.move(arm, turn: upper * ry(sign * 0.45 * still) * upper.transpose, about: shoulder)
-            sk.move(arm, turn: chest * rx(-sign * 0.11 * still) * chest.transpose, about: shoulder)
-            // The forearm comes forward and in, toward the front of the thigh.
-            let elbow = sk.origin(arm[1])
-            sk.move(Array(arm[1...]), turn: chest * rx(sign * 0.09 * still) * rz(0.08 * still) * chest.transpose, about: elbow)
-            let forearm = sk.turn(arm[1])
-            sk.move(Array(arm[1...]), turn: forearm * ry(sign * 0.22 * still) * forearm.transpose, about: elbow)
+        for arm in [Limb.armL, .armR] {
+            let sign = arm.side, shoulder = sk.origin(arm.upper)
+            let wrist = shoulder + chest * V(0.020, -Self.restReach, sign * 0.036)
+            hand(&sk, arm, at: wrist, pole: chest * V(-1, 0.05, sign * 0.62), w: still)
+            let elbow = sk.origin(arm.lower), forearm = sk.turn(arm.lower)
+            sk.move([arm.lower, arm.end], turn: forearm * ry(sign * 0.30 * still) * forearm.transpose, about: elbow)
+            // The relaxed wrist lets the hand fall a little in toward the leg.
+            sk.swivel(arm.end, chest * rx(sign * 0.10 * still) * rz(-0.06 * still) * chest.transpose)
         }
     }
 
@@ -1673,10 +1843,11 @@ struct SoccerCast: CastMember {
         let blinkPart = (t / 4.3 + 0.13 * sin(t * 0.17)).truncatingRemainder(dividingBy: 1)
         let blink = blinkPart < 0.045 ? sin(Float.pi * blinkPart / 0.045) : 0
         let lid = max(blink, Float(m.tired) * 0.36)
-        if lid > 0.005 { sk.attach(Part.lids, to: .head, at: V(0, 0.071, 0), scale: V(1, lid, 1)) }
+        if lid > 0.005 { sk.attach(Part.lids, to: .head, at: V(0, 0.071, 0) * Self.headScale, scale: V(1, lid, 1)) }
         else { sk.hide(Part.lids, at: sk.origin(.head)) }
         if kit.hair == .tied {
-            sk.attach(Part.tail, to: .head, at: V(-0.047, 0.103, 0), rot: rz(0.13 * sin(t * 3.1) + 0.15 * moving * cos(phase)))
+            sk.attach(Part.tail, to: .head, at: V(-0.047, 0.103, 0) * Self.headScale,
+                      rot: rz(0.13 * sin(t * 3.1) + 0.15 * moving * cos(phase)))
         }
         fingers(&sk, near: true, curl: curl); fingers(&sk, near: false, curl: curl)
     }
@@ -2059,8 +2230,8 @@ struct SoccerCast: CastMember {
     /// short step; running, each touch sends it further. What the touch
     /// itself does is `clear`: the boot that reaches the ball pushes it.
     /// The rotation is the distance rolled over the radius, so it never
-    /// slides. A stride is taken as one body length of ground to keep that
-    /// continuous through changes of pace.
+    /// slides: the ground he has covered, as the motor counts it
+    /// (`LiveMotion.travel`), and the ball's own lead on him.
     private func dribble(_ m: LiveMotion, moving: Float) -> (V, V) {
         let run = sat(Float(m.speed) / 3.15)
         let cycles = Float(m.stride.truncatingRemainder(dividingBy: 1024))
@@ -2079,7 +2250,8 @@ struct SoccerCast: CastMember {
         // round close to him instead of swinging wide.
         let w = moving * (1 - pow(sin(Float(m.heading)), 2))
         let x = mixf(0.32, mixf(0.44, 0.40, run) + out, w), z = mixf(0.032, 0.062, w)
-        let rolled = cycles + x
+        let lap = 2 * Double.pi * Double(Self.radius)
+        let rolled = Float(Double(m.travel).truncatingRemainder(dividingBy: lap)) + x
         // Turning round with it rolls the ball sideways under the sole.
         let swung = Float(m.heading) * 0.24
         return (V(x, Self.radius, z), V(0.2 + swung / Self.radius, 0.15, -rolled / Self.radius))

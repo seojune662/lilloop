@@ -24,7 +24,7 @@ final class Director {
     var parkour: ParkourMove?
     var course: DesktopCourse?
     var free: FreePlay?
-    /// 동료 둘과 캐치볼·패스 놀이 (사용자 요청 2026-12-19). See PitchPlay.swift.
+    /// 동료와 캐치볼·패스 놀이 (사용자 요청 2026-12-19). See PitchPlay.swift.
     var pitch: PitchSession?
     /// The pointer's part in a pass aimed by hand. See ThrowAim.swift.
     let throwAim = ThrowAim()

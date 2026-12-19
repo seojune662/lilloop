@@ -83,12 +83,22 @@ package struct DesktopOptions: Codable, Sendable, Equatable {
         get { mischief ?? false }
         set { mischief = newValue ? true : nil }
     }
-    /// 사용자 요청(2026-12-19): 미식축구·축구 선수에게 동료 둘이 와서 캐치볼·패스 놀이를
+    /// 사용자 요청(2026-12-19): 미식축구·축구 선수에게 동료가 와서 캐치볼·패스 놀이를
     /// 한다. Absent means on. See PassingGame.swift and Desktop/PitchPlay.swift.
     private var squad: Bool?
     package var playsWithTeammates: Bool {
         get { squad ?? true }
         set { squad = newValue ? nil : false }
+    }
+    /// 사용자 요청(2026-12-19, 이어서): "캐치볼 기본은 한명 추가하는거로 하고 계속 + 로 더할 수
+    /// 있게 해." How many teammates come out; absent means one.
+    private var mates: Int?
+    package var teammateCount: Int {
+        get { min(PassingGame.mostTeammates, max(1, mates ?? 1)) }
+        set {
+            let n = min(PassingGame.mostTeammates, max(1, newValue))
+            mates = n == 1 ? nil : n
+        }
     }
     package var actor: DesktopActor?
     package var character: DesktopActor {

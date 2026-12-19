@@ -13,6 +13,8 @@ import Testing
 ///
 ///     PASS_FILM=<dir> swift test --filter PassingFilmTests
 ///     PASS_SECONDS=12 PASS_RATE=3 PASS_SEED=7
+///     PASS_MATES=2 (teammates; the game starts with one)
+///     PASS_WINDOWS=1 (two windows, the player's own character on one of them)
 @Suite(.serialized) struct PassingFilmTests {
     static let screen = CGRect(x: 0, y: 80, width: 1512, height: 860)
 
@@ -22,18 +24,21 @@ import Testing
         CGImageDestinationFinalize(file)
     }
 
-    private func kits(_ actor: DesktopActor) -> [SportsKit] {
+    private func kits(_ actor: DesktopActor, mates: Int) -> [SportsKit] {
         var main = SportsKit()
         main.teamID = actor == .football ? "nfl-lar" : "soccer-kor"
-        var a = main, b = main
-        a.number = 7; a.tone = .deep; a.hair = .curls
-        b.number = 10; b.tone = .porcelain; b.hair = .tied
-        return [main, a, b]
+        return [main] + PassingGame.teammateKits(main: main, count: mates)
     }
+
+    /// The windows of the PASS_WINDOWS film, and where the own character stands.
+    static let windows = [
+        Landmarks(window: CGRect(x: 260, y: 230, width: 520, height: 240), source: 4242, number: 7),
+        Landmarks(window: CGRect(x: 980, y: 330, width: 420, height: 260), source: 4243, number: 8),
+    ]
 
     /// One frame: the band of the screen above the floor, `scale` points to a pixel.
     private func draw(_ game: PassingGame, actor: DesktopActor, kits: [Kinetic.Prepared], into c: CGContext,
-                      at origin: CGPoint, band: CGRect, scale: CGFloat, caption: String) {
+                      at origin: CGPoint, band: CGRect, scale: CGFloat, caption: String, windows: [Landmarks] = []) {
         let h = game.height
         c.saveGState()
         c.translateBy(x: origin.x, y: origin.y)
@@ -44,8 +49,22 @@ import Testing
         c.setFillColor(CGColor(gray: 0.84, alpha: 1))
         c.fill(CGRect(x: 0, y: 0, width: band.width * scale, height: floorY))
         func project(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - band.minX) * scale, y: (p.y - band.minY) * scale) }
+        for map in windows {
+            let a = project(CGPoint(x: map.window.minX, y: map.window.minY))
+            let b = project(CGPoint(x: map.window.maxX, y: map.window.maxY))
+            c.setFillColor(CGColor(gray: 0.88, alpha: 1))
+            c.fill(CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y))
+            c.setFillColor(CGColor(gray: 0.55, alpha: 1))
+            c.fill(CGRect(x: a.x, y: b.y - 2, width: b.x - a.x, height: 2))
+        }
         for v in game.views where v.shown {
-            guard let figure = kits[v.index].draw(v.motion, pixels: Int(h * scale * 2)) else { continue }
+            // The shadow on whatever it stands on, or is over.
+            let p = project(CGPoint(x: v.foot.x, y: v.ground))
+            c.setFillColor(CGColor(gray: 0, alpha: v.airborne ? 0.12 : 0.22))
+            c.fillEllipse(in: CGRect(x: p.x - 0.22 * h * scale, y: p.y - 0.03 * h * scale, width: 0.44 * h * scale, height: 0.06 * h * scale))
+        }
+        for v in game.views where v.shown {
+            guard kits.indices.contains(v.index), let figure = kits[v.index].draw(v.motion, pixels: Int(h * scale * 2)) else { continue }
             let foot = project(v.foot)
             let r = figure.rect
             c.draw(figure.image, in: CGRect(x: foot.x + r.minX * h * scale, y: foot.y + r.minY * h * scale,
@@ -83,14 +102,23 @@ import Testing
         _ = caption
     }
 
+    private func start(_ actor: DesktopActor, seed: UInt64, mates: Int, windows: Bool) -> PassingGame {
+        let maps = windows ? Self.windows : []
+        let main = windows ? CGPoint(x: 520, y: Self.windows[0].window.maxY) : CGPoint(x: 700, y: 86)
+        let seat = windows ? Perch(frame: Self.windows[0].window, map: Self.windows[0], x: 520) : nil
+        let numbers = kits(actor, mates: mates).map(\.number)
+        return PassingGame(actor: actor, field: Self.screen, height: 132, main: main, seat: seat, maps: maps,
+                           numbers: numbers, teammates: mates, seed: seed)
+    }
+
     private func strip(_ actor: DesktopActor, seconds: Double, rate: Double, seed: UInt64, name: String, out: URL,
-                       script: ((inout PassingGame, Double) -> Void)? = nil) {
-        var game = PassingGame(actor: actor, field: Self.screen, height: 132, main: CGPoint(x: 700, y: 86),
-                               numbers: [11, 7, 10], seed: seed)
+                       mates: Int, windows: Bool, script: ((inout PassingGame, Double) -> Void)? = nil) {
+        var game = start(actor, seed: seed, mates: mates, windows: windows)
         // Held here: the shared cache is too small for three football bodies at once.
-        let kits = kits(actor).compactMap { Kinetic.shared.load(actor, stage: .adult, look: .first, kit: $0) }
+        let kits = kits(actor, mates: mates).compactMap { Kinetic.shared.load(actor, stage: .adult, look: .first, kit: $0) }
         let scale: CGFloat = 0.5
-        let band = CGRect(x: Self.screen.minX, y: Self.screen.minY - 10, width: Self.screen.width, height: 132 * 2.9)
+        let band = windows ? CGRect(x: Self.screen.minX, y: Self.screen.minY - 10, width: Self.screen.width, height: 132 * 5.4)
+            : CGRect(x: Self.screen.minX, y: Self.screen.minY - 10, width: Self.screen.width, height: 132 * 2.9)
         let frames = Int(seconds * rate)
         let columns = 2
         let cell = CGSize(width: band.width * scale, height: band.height * scale)
@@ -112,7 +140,8 @@ import Testing
             }
             let row = f / columns, col = f % columns
             let origin = CGPoint(x: CGFloat(col) * (cell.width + 8), y: CGFloat(height) - CGFloat(row + 1) * (cell.height + 4))
-            draw(game, actor: actor, kits: kits, into: c, at: origin, band: band, scale: scale, caption: "")
+            draw(game, actor: actor, kits: kits, into: c, at: origin, band: band, scale: scale, caption: "",
+                 windows: windows ? Self.windows : [])
             log.append(String(format: "%5.2f  %@   %@", t, game.status, game.debugLine))
         }
         if let image = c.makeImage() { save(image, out.appendingPathComponent("\(name).png")) }
@@ -121,10 +150,10 @@ import Testing
     }
 
     /// A close look at one stretch, around whoever has to do with the ball.
-    private func close(_ actor: DesktopActor, from: Double, seconds: Double, rate: Double, seed: UInt64, name: String, out: URL) {
-        var game = PassingGame(actor: actor, field: Self.screen, height: 132, main: CGPoint(x: 700, y: 86),
-                               numbers: [11, 7, 10], seed: seed)
-        let kits = kits(actor).compactMap { Kinetic.shared.load(actor, stage: .adult, look: .first, kit: $0) }
+    private func close(_ actor: DesktopActor, from: Double, seconds: Double, rate: Double, seed: UInt64, name: String, out: URL,
+                       mates: Int, windows: Bool) {
+        var game = start(actor, seed: seed, mates: mates, windows: windows)
+        let kits = kits(actor, mates: mates).compactMap { Kinetic.shared.load(actor, stage: .adult, look: .first, kit: $0) }
         var t = 0.0
         while t < from { game.advance(by: 1.0 / 120); t += 1.0 / 120 }
         let frames = Int(seconds * rate)
@@ -145,10 +174,14 @@ import Testing
             while t < until { game.advance(by: 1.0 / 120); t += 1.0 / 120 }
             let focus: CGFloat
             if let b = game.looseBall { focus = b.center.x } else if let i = game.holder { focus = game.views[i].foot.x } else { focus = 700 }
-            let band = CGRect(x: focus - span / 2, y: Self.screen.minY - 10, width: span, height: 132 * 2.6)
+            var bottom = Self.screen.minY - 10
+            if let b = game.looseBall { bottom = max(bottom, b.center.y - 132 * 1.3) }
+            else if let i = game.holder { bottom = max(bottom, game.views[i].foot.y - 132 * 0.6) }
+            let band = CGRect(x: focus - span / 2, y: bottom, width: span, height: 132 * 2.6)
             let row = f / columns, col = f % columns
             let origin = CGPoint(x: CGFloat(col) * (cell.width + 6), y: CGFloat(height) - CGFloat(row + 1) * (cell.height + 6))
-            draw(game, actor: actor, kits: kits, into: c, at: origin, band: band, scale: scale, caption: "")
+            draw(game, actor: actor, kits: kits, into: c, at: origin, band: band, scale: scale, caption: "",
+                 windows: windows ? Self.windows : [])
         }
         if let image = c.makeImage() { save(image, out.appendingPathComponent("\(name).png")) }
     }
@@ -161,11 +194,31 @@ import Testing
         let seconds = Double(env["PASS_SECONDS"] ?? "") ?? 12
         let rate = Double(env["PASS_RATE"] ?? "") ?? 3
         let seed = UInt64(env["PASS_SEED"] ?? "") ?? 7
+        let mates = Int(env["PASS_MATES"] ?? "") ?? 1
+        let windows = env["PASS_WINDOWS"] == "1"
+        // PASS_HOLD=1: the pointer picks teammate 1 up after four seconds and holds it up there.
+        var hold: ((inout PassingGame, Double) -> Void)?
+        if env["PASS_HOLD"] == "1" {
+            var grip: CGPoint?
+            hold = { game, t in
+                guard t >= 4 else { return }
+                if grip == nil, game.views.count > 1 {
+                    let v = game.views[1]
+                    let at = CGPoint(x: v.foot.x, y: v.foot.y + 0.6 * 132)
+                    if game.grabPlayer(1, at: at) { grip = at }
+                }
+                if let start = grip {
+                    let lift = CGFloat(min(1, (t - 4) / 0.6))
+                    game.movePlayer(to: CGPoint(x: start.x, y: start.y + lift * 1.3 * 132 + 8 * sin(CGFloat(t) * 2)))
+                }
+            }
+        }
         for actor in [DesktopActor.football, .soccer] {
-            strip(actor, seconds: seconds, rate: rate, seed: seed, name: "\(actor.rawValue)-strip", out: out)
+            strip(actor, seconds: seconds, rate: rate, seed: seed, name: "\(actor.rawValue)-strip", out: out,
+                  mates: mates, windows: windows, script: hold)
             if let from = env["PASS_CLOSE"].flatMap(Double.init) {
                 close(actor, from: from, seconds: Double(env["PASS_CLOSE_SECONDS"] ?? "") ?? 2.4, rate: 10, seed: seed,
-                      name: "\(actor.rawValue)-close", out: out)
+                      name: "\(actor.rawValue)-close", out: out, mates: mates, windows: windows)
             }
         }
     }

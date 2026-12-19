@@ -41,13 +41,25 @@ enum FootballMaterials {
                     let hash = UInt32(truncatingIfNeeded: x &* 73_856_093 ^ y &* 19_349_663 ^ kind.rawValue &* 83_492_791)
                     let noise = Float((hash ^ (hash >> 13)) & 255) / 255 - 0.5
                     var grain: Float
+                    var shift = V(repeating: 1)
                     switch kind {
                     case .jersey, .trousers, .sock, .whiteCloth:
-                        let warp: Float = x.isMultiple(of: 3) ? -0.025 : 0.008
-                        let weft: Float = y.isMultiple(of: 3) ? -0.018 : 0.005
+                        // Pants are a fine, tight knit: at this scale its
+                        // rows would print as a coarse quilted grid.
+                        let knit: Float = kind == .trousers ? 0.3 : 1
+                        let warp: Float = (x.isMultiple(of: 3) ? -0.025 : 0.008) * knit
+                        let weft: Float = (y.isMultiple(of: 3) ? -0.018 : 0.005) * knit
                         grain = 1 + warp + weft + noise * 0.018
                         if kind == .jersey, (x + (y / 6 % 2) * 3) % 6 == 0, y % 6 == 0 { grain -= 0.045 }
-                    case .skin: grain = 1 + noise * 0.018
+                    case .skin:
+                        // Living skin is blotchy at a finger's breadth: a
+                        // little darker and redder in places, never one flat
+                        // colour. Periodic across the tile, so a limb that
+                        // wraps it round shows no seam.
+                        let t = (Float(x) / Float(tile) - 0.02) / 0.96, w = (Float(y) / Float(height) - 0.02) / 0.96
+                        let m = 0.6 * mottle(t, w, cells: (7, 10), seed: 11) + 0.4 * mottle(t, w, cells: (15, 22), seed: 29) - 0.5
+                        grain = 1 + noise * 0.018
+                        shift = V(1 + 0.06 * m, 1 + 0.085 * m, 1 + 0.09 * m)
                     case .leather:
                         let px = Float((x + (y / 5 % 2) * 2) % 5) - 2
                         let py = Float(y % 5) - 2
@@ -56,7 +68,7 @@ enum FootballMaterials {
                     case .rubber: grain = 1 + noise * 0.045
                     case .lining: grain = 1 + noise * 0.07
                     }
-                    let rgb = simd_clamp(color * grain, V.zero, V(repeating: 1))
+                    let rgb = simd_clamp(color * grain * shift, V.zero, V(repeating: 1))
                     let i = (y * width + kind.rawValue * tile + x) * 4
                     bytes[i] = UInt8(rgb.x * 255)
                     bytes[i + 1] = UInt8(rgb.y * 255)
@@ -71,6 +83,22 @@ enum FootballMaterials {
                                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
         cache.images.setObject(Tile(image), forKey: key, cost: bytes.count)
         return image
+    }
+
+    /// Smooth value noise over the unit square, `cells` across and down,
+    /// wrapping round in x so both edges of a tile agree.
+    static func mottle(_ x: Float, _ y: Float, cells: (Int, Int), seed: UInt32) -> Float {
+        func lattice(_ i: Int, _ j: Int) -> Float {
+            let column = ((i % cells.0) + cells.0) % cells.0
+            var h = UInt32(truncatingIfNeeded: column &* 374_761_393 &+ j &* 668_265_263) ^ seed
+            h = (h ^ (h >> 13)) &* 1_274_126_177
+            return Float((h ^ (h >> 16)) & 0xFFFF) / 65535
+        }
+        let fx = x * Float(cells.0), fy = y * Float(cells.1)
+        let i = Int(floor(fx)), j = Int(floor(fy))
+        let sx = ease(fx - floor(fx)), sy = ease(fy - floor(fy))
+        let low = mixf(lattice(i, j), lattice(i + 1, j), sx), high = mixf(lattice(i, j + 1), lattice(i + 1, j + 1), sx)
+        return mixf(low, high, sy)
     }
 
     static func weave(_ c: CGContext) {
@@ -150,7 +178,12 @@ enum FootballMaterials {
                 let brightest = max(detail.x, max(detail.y, detail.z))
                 let darkest = min(detail.x, min(detail.y, detail.z))
                 let sclera = ramp(80, 145, darkest) * (1 - ramp(15, 80, brightest - darkest))
-                let tinted = detail * mix3(gain, V(repeating: 1), eye * sclera * 0.9)
+                var tinted = detail * mix3(gain, V(repeating: 1), eye * sclera * 0.9)
+                // Shine in the source photograph would clip to white on a
+                // light tone and read as paint; roll it off, sclera aside.
+                let luma = V(0.299, 0.587, 0.114)
+                let level = simd_dot(tinted, luma) / max(1, simd_dot(base, luma))
+                if level > 1 { tinted *= mixf((1 + (level - 1) * 0.35) / level, 1, eye * sclera) }
                 let rgb = simd_clamp(mix3(base, tinted, visible), .zero, V(repeating: 255))
                 let q = (j * width + i) * 4
                 bytes[q] = UInt8(rgb.x); bytes[q + 1] = UInt8(rgb.y); bytes[q + 2] = UInt8(rgb.z)

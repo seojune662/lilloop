@@ -75,14 +75,17 @@ struct Skeleton {
         set(bone, a, z, angleDown(d), span: max(0.52, min(1.20, simd_length(d) / max(0.001, rest))), gain: gain)
     }
     /// Two-link inverse kinematics with an explicit knee or elbow pole.
-    static func hinge(_ a: UV, _ b: UV, _ l1: Float, _ l2: Float, _ pole: Float) -> UV {
+    /// `give` is the last share of the reach taken up asymptotically: past
+    /// where it begins (a bend of 30° at the usual 3.5%, 10° at 0.4%) the
+    /// limb straightens only slowly.
+    static func hinge(_ a: UV, _ b: UV, _ l1: Float, _ l2: Float, _ pole: Float, give: Float = 0.035) -> UV {
         let delta = b - a
         let length = max(0.0001, simd_length(delta))
         let axis = delta / length
         // A limb pulled to its full length locks, and the joint then
         // snaps sideways within one frame as it unlocks. Take up the last
         // part of the reach asymptotically, so a knee keeps a little bend.
-        let full = l1 + l2, soft = 0.035 * full, firm = full - soft
+        let full = l1 + l2, soft = give * full, firm = full - soft
         let reach = length > firm ? firm + soft * (1 - exp((firm - length) / soft)) : length
         let d = min(full - 0.00001, max(abs(l1 - l2) + 0.00001, reach))
         let x = (l1 * l1 - l2 * l2 + d * d) / (2 * d)

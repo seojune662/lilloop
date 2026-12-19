@@ -4,14 +4,19 @@ import Testing
 
 @testable import LoopCore
 
-/// Catch and passing with two teammates on the floor of the screen. See
-/// LoopCore/PassingGame.swift.
+/// Catch and passing with teammates, on the floor of the screen and on the
+/// tops of windows. See LoopCore/PassingGame.swift. Most checks here play
+/// with two teammates, as the game first did; the game itself starts with one.
 @Suite struct PassingGameTests {
     static let screen = CGRect(x: 0, y: 80, width: 1512, height: 860)
     static let h: CGFloat = 132
 
-    private func game(_ actor: DesktopActor, seed: UInt64 = 7, main: CGPoint? = CGPoint(x: 700, y: 86)) -> PassingGame {
-        PassingGame(actor: actor, field: Self.screen, height: Self.h, main: main, seed: seed)
+    private func game(
+        _ actor: DesktopActor, seed: UInt64 = 7, main: CGPoint? = CGPoint(x: 700, y: 86), teammates: Int = 2,
+        seat: Perch? = nil, maps: [Landmarks] = []
+    ) -> PassingGame {
+        PassingGame(actor: actor, field: Self.screen, height: Self.h, main: main, seat: seat, maps: maps,
+                    teammates: teammates, seed: seed)
     }
 
     private func finite(_ p: CGPoint) -> Bool { p.x.isFinite && p.y.isFinite }
@@ -181,14 +186,17 @@ import Testing
         play(&g, seconds: 25)
         #expect(g.passes > before, "the other two keep playing")
         #expect(g.views[0].shown == false)
-        // Put back up on a window edge: it walks off it and drops to the floor.
+        // Put back up on a window edge: it stays up there and plays from it.
         g.rejoin(at: CGPoint(x: 400, y: 500), ledge: 250...620)
         #expect(g.mainPlaying)
-        var landed = false
-        play(&g, seconds: 6) { g in if abs(g.views[0].foot.y - 86) < 1 { landed = true } }
-        #expect(landed)
-        play(&g, seconds: 30)
-        #expect(g.views[0].foot.x > Self.screen.minX && g.views[0].foot.x < Self.screen.maxX)
+        var up = true, had = false
+        play(&g, seconds: 40) { g in
+            if abs(g.views[0].foot.y - 500) > 1 { up = false }
+            if g.holder == 0 { had = true }
+        }
+        #expect(up)
+        #expect(had, "the ball comes up to it")
+        #expect(g.views[0].foot.x >= 250 && g.views[0].foot.x <= 620)
     }
 
     @Test(arguments: [DesktopActor.football, .soccer])
@@ -259,7 +267,7 @@ import Testing
     }
 
     private func watch(_ actor: DesktopActor, h: CGFloat = 132, seed: UInt64 = 7, seconds: Double = 90) -> Watch {
-        var g = PassingGame(actor: actor, field: Self.screen, height: h, main: CGPoint(x: 700, y: 86), seed: seed)
+        var g = PassingGame(actor: actor, field: Self.screen, height: h, main: CGPoint(x: 700, y: 86), teammates: 2, seed: seed)
         var w = Watch()
         var last = [0.0, 0.0, 0.0], since = [0.0, 0.0, 0.0]
         var lastX = g.views.map(\.foot.x)
@@ -355,5 +363,303 @@ import Testing
         let v = PassingGame.releaseVelocity(trail, at: 0.09)
         #expect(abs(v.x - 500) < 1)
         #expect(abs(v.y) < 0.001)
+    }
+
+    // MARK: - One teammate to start with, more with +, and anywhere on the screen
+
+    /// A window whose top is at `top`, from `left` to `right`.
+    private func window(_ left: CGFloat, _ right: CGFloat, top: CGFloat, number: UInt32 = 7) -> Landmarks {
+        Landmarks(window: CGRect(x: left, y: top - 260, width: right - left, height: 260), source: 4242, number: number)
+    }
+
+    private func seat(on map: Landmarks, x: CGFloat) -> Perch {
+        Perch(frame: map.window, map: map, x: x)
+    }
+
+    @Test(arguments: [DesktopActor.football, .soccer])
+    func oneTeammateToStartWith(_ actor: DesktopActor) {
+        var g = PassingGame(actor: actor, field: Self.screen, height: Self.h, main: CGPoint(x: 700, y: 86), seed: 7)
+        #expect(g.views.count == 2)
+        #expect(g.teammates == 1)
+        var touches = [0, 0]
+        var holder: Int? = 0
+        play(&g, seconds: 45) { g in
+            check(g)
+            if let now = g.holder, now != holder { touches[now] += 1 }
+            holder = g.holder
+        }
+        #expect(g.passes >= 8, "passes \(g.passes)")
+        #expect(touches.allSatisfy { $0 >= 4 }, "\(touches)")
+    }
+
+    @Test(arguments: [DesktopActor.football, .soccer])
+    func moreTeammatesComeAndGo(_ actor: DesktopActor) {
+        var g = game(actor, teammates: 1)
+        play(&g, seconds: 6)
+        g.setTeammates(3)
+        #expect(g.teammates == 3)
+        #expect(g.views.count == 4)
+        play(&g, seconds: 8)
+        #expect(g.views.allSatisfy { $0.shown && $0.foot.x > Self.screen.minX && $0.foot.x < Self.screen.maxX })
+        var touched = Set<Int>()
+        play(&g, seconds: 60) { g in check(g); if let i = g.holder { touched.insert(i) } }
+        #expect(touched.count == 4, "\(touched)")
+        g.setTeammates(1)
+        play(&g, seconds: 15)
+        #expect(g.views.filter(\.shown).count == 2)
+        #expect(g.views.count == 2, "those who went home are let go")
+        let before = g.passes
+        play(&g, seconds: 15)
+        #expect(g.passes > before)
+        // And up again: as many as asked for, up to the most there is room for.
+        g.setTeammates(99)
+        #expect(g.teammates == PassingGame.mostTeammates)
+        #expect(g.views.count == PassingGame.mostTeammates + 1)
+        play(&g, seconds: 20) { g in check(g) }
+    }
+
+    @Test(arguments: [DesktopActor.football, .soccer])
+    func theyPlayUpToAWindowTop(_ actor: DesktopActor) {
+        let map = window(300, 800, top: 460)
+        var g = game(actor, main: CGPoint(x: 520, y: 460), teammates: 2, seat: seat(on: map, x: 520), maps: [map])
+        #expect(abs(g.views[0].foot.y - 460) < 0.5)
+        #expect(g.mainSeat != nil)
+        var up = true, had = 0, holder: Int? = 0
+        play(&g, seconds: 60) { g in
+            check(g)
+            if abs(g.views[0].foot.y - 460) > 0.5 { up = false }
+            if let now = g.holder, now != holder, now == 0 { had += 1 }
+            holder = g.holder
+        }
+        #expect(up, "the own character stays on its window")
+        #expect(had >= 3, "the ball comes up to it \(had) times")
+        #expect(g.passes >= 8, "passes \(g.passes)")
+    }
+
+    @Test(arguments: [DesktopActor.football, .soccer])
+    func aTeammatePutOnAWindowPlaysThere(_ actor: DesktopActor) {
+        let map = window(900, 1400, top: 520)
+        var g = game(actor, main: CGPoint(x: 500, y: 86), teammates: 1, maps: [map])
+        play(&g, seconds: 6)
+        let mate = g.views[1]
+        let grip = CGPoint(x: mate.foot.x, y: mate.foot.y + 0.6 * Self.h)
+        let grabbed = g.grabPlayer(1, at: grip)
+        #expect(grabbed)
+        // Carried up over the window and let go there.
+        let to = CGPoint(x: 1150, y: 520 + 0.9 * Self.h)
+        for k in 1...40 {
+            g.movePlayer(to: grip.interpolate(to: to, amount: CGFloat(k) / 40))
+            g.advance(by: 1.0 / 60)
+        }
+        for _ in 0..<10 { g.movePlayer(to: to); g.advance(by: 1.0 / 60) }
+        g.releasePlayer(at: to)
+        play(&g, seconds: 2)
+        #expect(abs(g.views[1].foot.y - 520) < 0.5, "it came down on the window: \(g.views[1].foot)")
+        var stayed = true, had = 0, holder = g.holder
+        play(&g, seconds: 40) { g in
+            check(g)
+            if abs(g.views[1].foot.y - 520) > 0.5 { stayed = false }
+            if let now = g.holder, now != holder, now == 1 { had += 1 }
+            holder = g.holder
+        }
+        #expect(stayed)
+        #expect(had >= 3, "it gets the ball up there \(had) times")
+    }
+
+    @Test func aHeldTeammateCatchesAndThrowsOn() {
+        var g = game(.football, teammates: 1)
+        g.autoplay = false
+        play(&g, seconds: 4)
+        #expect(g.holder == 0)
+        let mate = g.views[1]
+        let grip = CGPoint(x: mate.foot.x, y: mate.foot.y + 0.6 * Self.h)
+        let grabbed = g.grabPlayer(1, at: grip)
+        #expect(grabbed)
+        let up = CGPoint(x: grip.x, y: grip.y + 1.2 * Self.h)
+        for k in 1...20 { g.movePlayer(to: grip.interpolate(to: up, amount: CGFloat(k) / 20)); g.advance(by: 1.0 / 60) }
+        let aiming = g.beginAim(by: 0)
+        #expect(aiming)
+        play(&g, seconds: 0.3)
+        let released = g.releaseAim(at: nil)
+        #expect(released)
+        var caught = false
+        play(&g, seconds: 4) { g in if g.holder == 1 { caught = true } }
+        #expect(caught, "caught in the air, in the pointer's hand")
+        #expect(g.views[1].held)
+        // Still held up, it throws it back when left to itself.
+        g.autoplay = true
+        var back = false
+        play(&g, seconds: 8) { g in if g.holder == 0 { back = true } }
+        #expect(back)
+    }
+
+    @Test func aHeldTeammateHeadsItOn() {
+        var g = game(.soccer, teammates: 1)
+        g.autoplay = false
+        play(&g, seconds: 4)
+        #expect(g.holder == 0)
+        let mate = g.views[1]
+        let grip = CGPoint(x: mate.foot.x, y: mate.foot.y + 0.6 * Self.h)
+        let grabbed = g.grabPlayer(1, at: grip)
+        #expect(grabbed)
+        let up = CGPoint(x: grip.x, y: grip.y + 0.8 * Self.h)
+        for k in 1...20 { g.movePlayer(to: grip.interpolate(to: up, amount: CGFloat(k) / 20)); g.advance(by: 1.0 / 60) }
+        let aiming = g.beginAim(by: 0)
+        #expect(aiming)
+        play(&g, seconds: 0.3)
+        let released = g.releaseAim(at: nil)
+        #expect(released)
+        var back = false
+        play(&g, seconds: 8) { g in if g.holder == 0 { back = true } }
+        #expect(g.passes == 2, "the pass and the header: \(g.passes)")
+        #expect(back)
+    }
+
+    @Test(arguments: [DesktopActor.football, .soccer])
+    func theOwnCharacterHeldUpStaysInTheGame(_ actor: DesktopActor) {
+        var g = game(actor, teammates: 2)
+        play(&g, seconds: 5)
+        // The desktop picks it up and carries it about.
+        var caught = false
+        for k in 0..<(60 * 20) {
+            let foot = CGPoint(x: 700 + 120 * sin(CGFloat(k) / 90), y: 86 + 1.4 * Self.h)
+            g.holdMain(at: foot)
+            g.advance(by: 1.0 / 60)
+            check(g)
+            if actor == .football, g.holder == 0 { caught = true }
+        }
+        #expect(g.mainHeld)
+        #expect(g.views[0].shown && g.views[0].held)
+        if actor == .football { #expect(caught, "it catches up in the hand") }
+        #expect(g.passes >= 3, "passes \(g.passes)")
+        // Put down on a window: it plays from there.
+        let map = window(200, 700, top: 420)
+        g.update(maps: [map])
+        g.rejoin(at: CGPoint(x: 450, y: 420), seat: seat(on: map, x: 450))
+        #expect(!g.mainHeld)
+        #expect(g.mainSeat != nil)
+        var had = false
+        play(&g, seconds: 40) { g in if g.holder == 0 { had = true } }
+        #expect(had)
+        #expect(abs(g.views[0].foot.y - 420) < 0.5)
+    }
+
+    @Test(arguments: [DesktopActor.football, .soccer])
+    func windowsMoveAndGo(_ actor: DesktopActor) {
+        let map = window(300, 800, top: 460)
+        var g = game(actor, main: CGPoint(x: 520, y: 460), teammates: 1, seat: seat(on: map, x: 520), maps: [map])
+        play(&g, seconds: 3)
+        let x = g.views[0].foot.x
+        // The window is dragged right and down: the own character goes with it.
+        let moved = Landmarks(window: map.window.offsetBy(dx: 140, dy: -60), source: map.source, number: map.number)
+        g.update(maps: [moved])
+        g.advance(by: 1.0 / 60)
+        #expect(abs(g.views[0].foot.y - 400) < 0.5)
+        #expect(abs(g.views[0].foot.x - (x + 140)) < 0.3 * Self.h)
+        play(&g, seconds: 3)
+        // Closed: it drops to the floor and plays on.
+        g.update(maps: [])
+        play(&g, seconds: 2)
+        #expect(abs(g.views[0].foot.y - 86) < 0.5)
+        let before = g.passes
+        play(&g, seconds: 20)
+        #expect(g.passes > before)
+    }
+
+    /// A restless hand: players picked up and dropped anywhere, the own
+    /// character carried about and put down on windows, windows opened,
+    /// moved and closed, teammates added and sent home. The game never
+    /// breaks, and once the hand is still it goes on.
+    @Test(arguments: [DesktopActor.football, .soccer])
+    func aRestlessHandNeverBreaksIt(_ actor: DesktopActor) {
+        for seed: UInt64 in [1, 2, 3] {
+            var dice = Dice(seed &* 77)
+            func roll(_ range: ClosedRange<CGFloat>) -> CGFloat { range.lowerBound + dice.next() * (range.upperBound - range.lowerBound) }
+            var maps = [window(200, 700, top: 420, number: 1), window(950, 1400, top: 560, number: 2)]
+            var g = game(actor, seed: seed, teammates: 1, maps: maps)
+            var t = 0.0
+            var holding: Int?
+            var mainHeld = false
+            var hand = CGPoint(x: 700, y: 300)
+            while t < 80 {
+                // Something every half second or so.
+                if dice.next() < 1.0 / 30 {
+                    switch Int(dice.next() * 7) {
+                    case 0:
+                        g.setTeammates(1 + Int(dice.next() * 4))
+                    case 1:
+                        if holding == nil, g.views.count > 1 {
+                            let i = 1 + Int(dice.next() * CGFloat(g.views.count - 1))
+                            let v = g.views[i]
+                            hand = CGPoint(x: v.foot.x, y: v.foot.y + 0.6 * Self.h)
+                            if g.grabPlayer(i, at: hand) { holding = i }
+                        } else if holding != nil {
+                            g.releasePlayer(at: hand)
+                            holding = nil
+                        }
+                    case 2:
+                        mainHeld.toggle()
+                        if !mainHeld {
+                            // Put down on a window, or on the floor.
+                            if dice.next() < 0.5, let map = maps.first {
+                                let x = roll(map.window.minX + 40...map.window.maxX - 40)
+                                g.rejoin(at: CGPoint(x: x, y: map.window.maxY), seat: seat(on: map, x: x))
+                            } else {
+                                g.rejoin(at: CGPoint(x: roll(100...1400), y: 86))
+                            }
+                        }
+                    case 3:
+                        // A window dragged somewhere else.
+                        if !maps.isEmpty {
+                            let k = Int(dice.next() * CGFloat(maps.count))
+                            let m = maps[k]
+                            maps[k] = Landmarks(
+                                window: m.window.offsetBy(dx: roll(-200...200), dy: roll(-120...120)), source: m.source,
+                                number: m.number)
+                            g.update(maps: maps)
+                        }
+                    case 4:
+                        // One closed, or one opened.
+                        if maps.count > 1 || dice.next() < 0.3, !maps.isEmpty {
+                            maps.removeLast()
+                        } else {
+                            let left = roll(60...1000)
+                            maps.append(window(left, left + roll(240...500), top: roll(260...700), number: UInt32(10 + Int(t))))
+                        }
+                        g.update(maps: maps)
+                    case 5:
+                        if let b = g.looseBall, g.grabBall(at: b.center) {
+                            g.moveBall(to: CGPoint(x: b.center.x + 20, y: b.center.y + 30))
+                            g.advance(by: 1.0 / 60)
+                            g.releaseBall(at: CGPoint(x: b.center.x + 40, y: b.center.y + 50))
+                        }
+                    default:
+                        if g.canAim(0), g.beginAim(by: 0) {
+                            g.aim(at: CGPoint(x: roll(100...1400), y: roll(90...700)))
+                            g.advance(by: 1.0 / 60)
+                            _ = g.releaseAim(at: dice.next() < 0.5 ? nil : CGPoint(x: roll(100...1400), y: roll(90...700)))
+                        }
+                    }
+                }
+                if holding != nil {
+                    hand = CGPoint(x: min(1450, max(60, hand.x + roll(-9...9))), y: min(800, max(140, hand.y + roll(-6...7))))
+                    g.movePlayer(to: hand)
+                }
+                if mainHeld { g.holdMain(at: CGPoint(x: 700 + 200 * sin(CGFloat(t)), y: 330 + 60 * cos(CGFloat(t) * 1.3))) }
+                g.advance(by: 1.0 / 60)
+                t += 1.0 / 60
+                check(g)
+                for v in g.views where v.shown {
+                    #expect(v.ground <= v.foot.y + 0.5, "shadow above the feet: \(v)")
+                }
+            }
+            // The hand lets go of everything, and they play on.
+            if holding != nil { g.releasePlayer(at: hand) }
+            if mainHeld { g.rejoin(at: CGPoint(x: 700, y: 86)) }
+            play(&g, seconds: 6)
+            let before = g.passes
+            play(&g, seconds: 30) { g in check(g) }
+            #expect(g.passes > before + 2, "seed \(seed): \(g.passes - before) passes once left alone")
+        }
     }
 }

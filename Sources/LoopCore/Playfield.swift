@@ -164,6 +164,22 @@ package struct Playfield: Sendable {
         }
     }
 
+    /// The same field with only the floor and `edges`, and no dividers: what
+    /// a ball meets in a game among players who stand on some of the edges.
+    /// See PassingGame.
+    init(_ base: Playfield, edges: [Foothold]) {
+        terrain = base.terrain
+        var kept = [base.ground]
+        var indices: [Foothold.ID: [Int]] = [.ground: [0]]
+        for edge in edges where !edge.isFloor && !kept.contains(edge) {
+            indices[edge.id, default: []].append(kept.count)
+            kept.append(edge)
+        }
+        rails = kept
+        byID = indices
+        poles = []
+    }
+
     func match(_ old: Foothold, x: CGFloat) -> (Foothold, CGFloat)? {
         guard let seat = old.seat(at: x) else { return (ground, ground.nearest(x)) }
         if let list = byID[old.id] {

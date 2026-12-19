@@ -94,7 +94,18 @@ import Testing
             save(image, out.appendingPathComponent("legs.png"))
         }
         if ProcessInfo.processInfo.environment["FOOTBALL_AUDIT"] != nil {
-            print("audit result:", CastSheet.run(["football", "--audit"]))
+            // The audit plays every turn through the whole simulation, which
+            // overflows a test thread's small stack; give it a main-sized one.
+            final class Result: @unchecked Sendable { var code: Int32 = -1 }
+            let result = Result(), done = DispatchSemaphore(value: 0)
+            let thread = Thread {
+                result.code = CastSheet.run(["football", "--audit"])
+                done.signal()
+            }
+            thread.stackSize = 64 << 20
+            thread.start()
+            done.wait()
+            print("audit result:", result.code)
         }
         // Every pose of the rig and every turn, as the cast sheet draws them.
         if ProcessInfo.processInfo.environment["FOOTBALL_SHEETS"] != nil {

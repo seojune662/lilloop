@@ -51,6 +51,43 @@ package struct LiveMotion: Sendable, Equatable {
     package var braceAge: CGFloat = 0
     package var seconds: CGFloat = 0
     package var stride: CGFloat = 0
+    /// The football and soccer players only: body heights walked, forward
+    /// (backward counts down), and where each foot last went down, so that
+    /// the rig keeps a planted boot in its place (AthleteStride.Plant);
+    /// radians turned round so far, and how fast they are turning now
+    /// (0...1), for the steps they take to do it. Kept out of line, like
+    /// `act`: nobody else has any.
+    package struct Stepping: Sendable, Equatable {
+        var travel: CGFloat = 0
+        var near, far: AthleteStride.Plant?
+        var turned: CGFloat = 0
+        var turning: CGFloat = 0
+    }
+    private var steppings = [Stepping]()
+    private var stepping: Stepping {
+        get { steppings.first ?? Stepping() }
+        set { if steppings.isEmpty { steppings = [newValue] } else { steppings[0] = newValue } }
+    }
+    package var travel: CGFloat {
+        get { stepping.travel }
+        set { stepping.travel = newValue }
+    }
+    package var nearPlant: AthleteStride.Plant? {
+        get { stepping.near }
+        set { stepping.near = newValue }
+    }
+    package var farPlant: AthleteStride.Plant? {
+        get { stepping.far }
+        set { stepping.far = newValue }
+    }
+    package var turned: CGFloat {
+        get { stepping.turned }
+        set { stepping.turned = newValue }
+    }
+    package var turning: CGFloat {
+        get { stepping.turning }
+        set { stepping.turning = newValue }
+    }
     package var pace: CGFloat = 0
     package var lead: CGFloat = 1  // weight on the left/right limb at takeoff
     package var speed: CGFloat = 0
@@ -163,6 +200,21 @@ package struct LiveMotion: Sendable, Equatable {
         }
         out.seconds = mix(seconds, b.seconds)
         out.stride = mix(stride, b.stride)
+        if !steppings.isEmpty || !b.steppings.isEmpty {
+            // A boot that has gone down by the later step counts as down
+            // from the moment its phase says it is; before that, the one before.
+            func plant(_ a: AthleteStride.Plant?, _ b: AthleteStride.Plant?, _ phase: CGFloat) -> AthleteStride.Plant? {
+                guard var b else { return f < 0.5 ? a : nil }
+                guard phase >= b.down else { return a }
+                if let a, a.down == b.down, a.from != nil, a.from == b.from { b.step = mix(a.step, b.step) }
+                return b
+            }
+            let a = stepping, e = b.stepping
+            out.stepping = Stepping(
+                travel: mix(a.travel, e.travel), near: plant(a.near, e.near, out.stride),
+                far: plant(a.far, e.far, out.stride + 0.5), turned: mix(a.turned, e.turned),
+                turning: mix(a.turning, e.turning))
+        }
         out.pace = mix(pace, b.pace)
         out.lead = mix(lead, b.lead)
         out.speed = mix(speed, b.speed)
@@ -221,6 +273,10 @@ struct MotorControl: Sendable {
     private var cadenceRate: CGFloat = 0
     private var flightRate: CGFloat = 0
     private var paceRate: CGFloat = 0
+    /// Seconds an athlete has stood with both feet down (`plant`), and
+    /// which way it last walked.
+    private var stillness: CGFloat = 0
+    private var lastWay: CGFloat = 1
     private var shock: CGFloat = 0
     private var sideShock: CGFloat = 0
     var lead: CGFloat = 1
@@ -260,6 +316,133 @@ struct MotorControl: Sendable {
     }
     mutating func balance(_ force: CGFloat) {
         wobbleSpeed = min(7, max(-7, wobbleSpeed - force))
+    }
+    /// The athletes' feet go down at each whole cycle of their own phase and
+    /// come up, while the body travels, once the gait's share of stance has
+    /// passed; walking backward, the other way about. Where one went down is
+    /// kept until it goes down again, so that it stays there however the
+    /// body speeds up, slows down or turns back. Slowing to a stop, a foot in
+    /// the air finishes its step at its standing place; standing, a foot
+    /// left out of place steps back under the body, one at a time. Nothing
+    /// is kept off the ground, where the rig draws the gait as it is.
+    private mutating func plant(
+        from before: CGFloat, _ travelBefore: CGFloat, traveled: CGFloat, grounded: Bool, actor: DesktopActor,
+        dt: CGFloat
+    ) {
+        guard let duty = AthleteStride.duty(actor, speed: pose.speed),
+            let landing = AthleteStride.landing(actor, speed: pose.speed),
+            let leaving = AthleteStride.landing(actor, speed: pose.speed, leaving: true)
+        else { return }
+        var plants = [pose.nearPlant, pose.farPlant]
+        guard grounded else {
+            // Off the ground the feet are let go of, not dropped.
+            for i in 0..<2 {
+                plants[i]?.hold -= dt / 0.12
+                if (plants[i]?.hold ?? 0) <= 0 { plants[i] = nil }
+            }
+            pose.nearPlant = plants[0]
+            pose.farPlant = plants[1]
+            stillness = 0
+            return
+        }
+        let moving = pose.pace * (1 - pose.air) * (1 - pose.grip)
+        let standing = [AthleteStride.apart * pose.stance, -AthleteStride.apart * pose.stance]
+        for i in 0..<2 {
+            guard var p = plants[i] else {
+                // Standing with nothing kept yet: both feet are down where
+                // the rig stands them.
+                if pose.pace < 0.01 {
+                    plants[i] = AthleteStride.Plant(
+                        down: (before + (i == 0 ? 0 : 0.5)).rounded(.down), at: pose.travel, spot: standing[i], rose: nil)
+                }
+                continue
+            }
+            p.hold = min(1, p.hold + dt / 0.12)
+            // Back down after a while off the ground: down where it is now.
+            if before + (i == 0 ? 0 : 0.5) - p.down >= 1 {
+                p = AthleteStride.Plant(
+                    down: (before + (i == 0 ? 0 : 0.5)).rounded(.down), at: pose.travel,
+                    spot: p.place(travel: pose.travel), rose: nil, hold: p.hold)
+            }
+            plants[i] = p
+        }
+        for i in 0..<2 {
+            let offset: CGFloat = i == 0 ? 0 : 0.5
+            let a = before + offset, b = pose.stride + offset
+            // The body's travel when the phase was at `x`, part of the way through the step.
+            func travel(at x: CGFloat) -> CGFloat {
+                travelBefore + (x - a) / (b - a == 0 ? 1 : b - a) * (pose.travel - travelBefore)
+            }
+            func goesDown(at x: CGFloat, down: CGFloat, spot: CGFloat) -> AthleteStride.Plant {
+                AthleteStride.Plant(
+                    down: down, at: travel(at: x), spot: standing[i] + (spot - standing[i]) * moving, rose: nil)
+            }
+            let whole = b.rounded(.down)
+            if b > a {
+                if whole > a.rounded(.down) {
+                    if var p = plants[i], p.rose == nil || p.backward {
+                        // Already down, or back down where it came up from.
+                        p.down = whole
+                        p.rose = nil
+                        p.backward = false
+                        plants[i] = p
+                    } else {
+                        plants[i] = goesDown(at: whole, down: whole, spot: landing)
+                    }
+                }
+                if traveled > 0, var p = plants[i], p.rose == nil, p.from == nil, b - p.down >= duty {
+                    p.rose = b
+                    p.backward = false
+                    plants[i] = p
+                }
+            } else if b < a {
+                if var p = plants[i], let rose = p.rose, b < rose {
+                    if p.backward {
+                        plants[i] = goesDown(at: rose, down: p.down, spot: leaving)
+                    } else {
+                        // Back down where it came up from.
+                        p.rose = nil
+                        plants[i] = p
+                    }
+                } else if plants[i] == nil, a - a.rounded(.down) >= duty, b - b.rounded(.down) < duty, whole == a.rounded(.down) {
+                    plants[i] = goesDown(at: whole + duty, down: whole, spot: leaving)
+                }
+                if var p = plants[i], p.rose == nil, b < p.down {
+                    if traveled > 0, p.from == nil {
+                        // Up, backward: it will come down a share of stance
+                        // into the cycle before.
+                        p.down -= 1
+                        p.rose = p.down + duty
+                        p.backward = true
+                    } else {
+                        p.down -= 1
+                    }
+                    plants[i] = p
+                }
+            }
+        }
+        // Standing: one foot out of place steps back under the body.
+        for i in 0..<2 where plants[i]?.from != nil {
+            plants[i]?.step += dt / 0.28
+            if (plants[i]?.step ?? 0) >= 1 { plants[i]?.from = nil }
+        }
+        let up = plants.contains { $0?.rose != nil }
+        stillness = pose.speed < 0.03 && traveled == 0 && !up ? stillness + dt : 0
+        if stillness > 0.2, !plants.contains(where: { $0?.from != nil }) {
+            let off = (0..<2).compactMap { i -> (Int, CGFloat)? in
+                guard let q = plants[i] else { return nil }
+                return (i, q.place(travel: pose.travel) - standing[i])
+            }.max { abs($0.1) < abs($1.1) }
+            if let (i, by) = off, abs(by) > 0.02, var q = plants[i] {
+                q.from = q.place(travel: pose.travel)
+                q.at = pose.travel
+                q.spot = standing[i]
+                q.step = 0
+                plants[i] = q
+            }
+        }
+        pose.nearPlant = plants[0]
+        pose.farPlant = plants[1]
     }
     mutating func step(
         _ dt: CGFloat, body: Ability, velocity v: CGPoint, traveled: CGFloat,
@@ -361,13 +544,37 @@ struct MotorControl: Sendable {
         let aero = flight || (air && body.actor.isBird)
         pose.lift = damp(pose.lift, aero ? 1 : 0, aero ? 18 : 8)
         pose.flutter += dt * (3.1 + 0.91 * effort + 0.68 * unit(v.y / 2)) * (aero ? 1 : 0.20)
-        let pelvisStep = max(0.29, body.stride * (0.69 + 0.31 * effort))
+        // The two athletes step to their captured law, at the speed the rig
+        // reads, so that the boot it plants keeps still on the ground.
+        let pelvisStep = max(
+            0.29, AthleteStride.cycle(body.actor, speed: pose.speed) ?? body.stride * (0.69 + 0.31 * effort))
+        let athlete = AthleteStride.leg(body.actor) != nil
+        // Backing away from what they face, the athletes walk backward: the
+        // cycle runs back, which is close to how people do it.
+        let way: CGFloat = athlete && v.x * cos(pose.heading) < 0 ? -1 : 1
+        let phaseBefore = pose.stride, travelBefore = pose.travel
         if climbing {
             pose.stride += dt * abs(v.y) / 0.43
         } else if air {
             pose.stride += dt * (0.12 + 0.54 * (1 - pose.air) * effort)
         } else {
-            pose.stride += traveled / pelvisStep
+            var advance = way * traveled / pelvisStep
+            if athlete {
+                pose.travel += way * traveled
+                if traveled > 0 { lastWay = way }
+                // A boot still in the air when the body slows to a stop
+                // finishes its step rather than hanging there.
+                let up = [pose.nearPlant, pose.farPlant].contains { $0?.rose != nil }
+                if up, pose.speed < 0.3 {
+                    advance = lastWay > 0 ? max(advance, 1.6 * dt) : min(advance, -1.6 * dt)
+                }
+            }
+            pose.stride += advance
+        }
+        if athlete {
+            plant(
+                from: phaseBefore, travelBefore, traveled: traveled,
+                grounded: !air && !climbing && hold == nil && !onPole, actor: body.actor, dt: dt)
         }
         // A damped turn traverses the camera plane. The mesh keeps the
         // same joints and depth buffer when changing direction.
@@ -380,8 +587,15 @@ struct MotorControl: Sendable {
         let toLook = observed ? CGFloat.pi * 0.5 : target
         pose.headLead = damp(
             pose.headLead, min(0.44, max(-0.44, (toLook - pose.heading) * (observed ? 0.7 : 0.34))), 14)
+        let headingBefore = pose.heading
         pose.heading = max(0, min(.pi, pose.heading + spin * dt))
         if abs(pose.heading - target) < 0.001 { pose.heading = target; spin = 0 }
+        if athlete {
+            // Turning round, the athletes step round on alternate feet
+            // rather than skate their boots about with the body.
+            pose.turned += abs(pose.heading - headingBefore)
+            pose.turning = damp(pose.turning, unit(abs(spin) / 5) * (air ? 0 : 1), 25)
+        }
         let pitch = min(1, max(-1, aim)) * (0.78 + 0.14 * attention) + 0.08 * sin(pose.seconds * 2.07)
         pose.gaze = damp(pose.gaze, pitch, 8.5)
         pose.alert = damp(pose.alert, attention, 6)

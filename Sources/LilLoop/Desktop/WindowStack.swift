@@ -31,6 +31,12 @@ import LoopCore
     #if DEBUG
     var onlyOwners: Set<pid_t>?
     #endif
+    /// This app's own drawing surfaces besides the character's panel (the
+    /// teammates' panel over the whole display): never a window to stand on
+    /// or behind. See PitchPlay.swift.
+    var overlays: Set<CGWindowID> = [] {
+        didSet { if overlays != oldValue { clear() } }
+    }
 
     func clear() {
         sampled = -100
@@ -62,6 +68,7 @@ import LoopCore
         for row in rows {
             guard let pid = row[kCGWindowOwnerPID as String] as? Int32, pid > 0,
                 let number = row[kCGWindowNumber as String] as? UInt32, number != UInt32(exactly: panel),
+                !overlays.contains(number),
                 let level = row[kCGWindowLayer as String] as? Int, (0...5).contains(level),
                 (row[kCGWindowAlpha as String] as? Double ?? 1) > 0.10,
                 let bounds = row[kCGWindowBounds as String] as? [String: Any],

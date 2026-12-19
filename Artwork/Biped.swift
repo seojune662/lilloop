@@ -25,6 +25,8 @@ struct Biped: Rigging {
     // Convex lower edge of the finished shoes in the ankle plane. The
     // contact can move all the way from heel to toe during a single step.
     private var outsole: [UV] = []
+    /// The same edge, as the athletes' planted boots roll on it.
+    private var sole = Sole([])
 
     func fitted(to mesh: Skin) -> Biped {
         var result = self
@@ -47,6 +49,7 @@ struct Biped: Rigging {
             edge.append(p)
         }
         result.outsole = edge
+        result.sole = Sole(edge)
         return result
     }
 
@@ -56,6 +59,8 @@ struct Biped: Rigging {
     }
 
     private var isPlayer: Bool { actor == .football }
+    /// The two whose walk, jog and run are captured ones (AthleteGait).
+    private var athlete: Bool { actor == .football || actor == .soccer }
     private var dress: Bool { actor == .original && (age == .senior || age == .child) }
     private var hem: Float { age == .child ? 0.687 : age == .senior ? 0.892 : 0.568 }
     private var young: Bool { age == .toddler || age == .child }
@@ -251,9 +256,23 @@ struct Biped: Rigging {
         let wind = d.load
         let strideLift = (0.035 + 0.028 * d.run) * (0.5 + 0.5 * cos(d.phase * 2.0 + 0.84))
         let vault = 0.036 * (0.5 + 0.5 * cos(2 * d.phase - 2 * Float.pi * walkDuty))
-        let dip =
-            moving * mixf(strideLift - 0.067, vault - 0.054, stroll) - wind * 0.143 - 0.089 * handLoad
-            - reach * 0.038
+        // The football and soccer players walk, jog and run as people were
+        // measured to: hips, trunk, feet and hands all from one gait.
+        // Where the motor saw each boot go down, so that it stays there.
+        func contact(_ p: AthleteStride.Plant?, _ offset: CGFloat) -> AthleteGait.Contact? {
+            guard let p else { return nil }
+            let rise = p.from.map { min(0.06, 0.45 * abs(Float($0 - p.spot))) * sin(.pi * sat(Float(p.step))) } ?? 0
+            return AthleteGait.Contact(
+                since: Float(m.stride + offset - p.down), place: Float(p.place(travel: m.travel)),
+                rose: p.rose.map { Float($0 - p.down) }, rise: rise, backward: p.backward, hold: Float(p.hold))
+        }
+        let gait = athlete
+            ? AthleteGait(actor, speed: Float(m.speed), leg: leg.x + leg.y).frame(
+                cycles: d.cycles, sole: sole, arm: arm, contacts: [contact(m.nearPlant, 0), contact(m.farPlant, 0.5)],
+                moving: moving, standing: [0.068 * d.stance, -0.068 * d.stance], pitched: moving * (1 - wind))
+            : nil
+        let step = gait.map { $0.hip - (1 - s.hip.y - 0.015) } ?? mixf(strideLift - 0.067, vault - 0.054, stroll)
+        let dip = moving * step - wind * 0.143 - 0.089 * handLoad - reach * 0.038
         // The hips, rather than the soles, end up on the support. Keep
         // the foot pivot in world space so the ledge itself never moves.
         let seat = d.sit
@@ -273,27 +292,36 @@ struct Biped: Rigging {
         let pelvisHeight = mixf(standing, 0.074 * s.large, seat) - low * (standing - 0.197)
         let transferWeight = UV(0.014 * bias * resting, lift - 0.0025 * resting * d.breath)
         let root = UV(
-            -0.036 * wind - 0.077 * reach + 0.059 * handLoad - seat * 0.039 - low * 0.079 + transferWeight.x,
+            -0.036 * wind - 0.077 * reach + 0.059 * handLoad - seat * 0.039 - low * 0.079 + transferWeight.x
+                + moving * (gait?.hipX ?? 0),
             pelvisHeight + (0.004 - 0.0025 * resting) * d.breath)
         let sway = (0.13 * power * cos(d.phase - 0.27) * moving + 0.123 * d.wobble) + 0.035 * shift
+        // The athletes' shoulders and pelvis turn as captured, each its own
+        // way; the head does not roll with them.
+        let swaying = gait == nil ? sway : 0.123 * d.wobble + 0.035 * shift
+        let chestYaw = moving * (gait?.chestYaw ?? 0), pelvisYaw = moving * (gait?.pelvisYaw ?? 0)
+        let pelvisList = moving * (gait?.list ?? 0)
+        let chestTurn = swaying + chestYaw, pelvisTurn = pelvisYaw - swaying
         let settle = 0.093 * seat + 0.273 * transfer + 0.114 * d.touch + 0.92 * low
-        let bend = -0.303 * d.lean - 0.371 * wind - 0.189 * reach - 0.583 * handLoad + 0.021 * d.breath - settle
+        let rocking = -moving * (gait?.trunk ?? 0)
+        let bend =
+            -0.303 * d.lean - 0.371 * wind - 0.189 * reach - 0.583 * handLoad + 0.021 * d.breath - settle + rocking
         let shoulders = root + turned(UV(0.002, s.hip.y - s.shoulder.y), bend)
         let settleHead: Float = actor == .soccer || actor == .silk || actor == .jet ? 0.009 : 0
         let pivot = shoulders + turned(UV(0.022 - settleHead * resting, s.shoulder.y - s.head.y), bend * 0.88)
         let neck = pivot + turned(actor == .original ? UV(-0.015, -0.001) : UV(0.008, -0.017), bend)
-        let pitch = bend * 0.46 + d.gaze * 0.222 - d.tired * 0.054 + d.wobble * 0.071
-        sk.set(.head, pivot, 0, pitch, turn: -d.yaw, tilt: sway * 0.33)
+        let pitch = (bend - rocking) * 0.46 + d.gaze * 0.222 - d.tired * 0.054 + d.wobble * 0.071
+        sk.set(.head, pivot, 0, pitch, turn: -d.yaw, tilt: swaying * 0.33)
         sk.length(.neck, neck, shoulders + UV(0, -0.031), 0, 0.119)
         sk.set(
-            .trunk, root, 0, bend + (isPlayer ? 0.183 - 0.144 * resting : 0), turn: sway, tilt: 0.023 * d.wobble,
+            .trunk, root, 0, bend + (isPlayer ? 0.183 - 0.144 * resting : 0), turn: chestTurn, tilt: 0.023 * d.wobble,
             span: 1 + 0.011 * d.breath)
-        sk.set(.pelvis, root, 0, 0.31 * bend, turn: -sway, tilt: -sway * 0.26)
+        sk.set(.pelvis, root, 0, 0.31 * bend, turn: pelvisTurn, tilt: -swaying * 0.26 - pelvisList)
         sk.set(.gear, root, 0, -0.127 * moving * cos(d.phase) - 0.106 * wind, turn: -0.5 * sway, tilt: 0.095 * d.run)
         // The free ball finishes its flight at a fixed chest target.
         // Shift the weight underneath it without raising the catch.
         let tucked = shoulders + turned(UV(0.128 + 0.009 * d.breath, -0.105), bend) - transferWeight
-        if isPlayer { sk.set(.ball, tucked, -0.071, bend + 0.048 * d.dtail, turn: sway) }
+        if isPlayer { sk.set(.ball, tucked, -0.071, bend + 0.048 * d.dtail, turn: chestTurn) }
         var knees = UV.zero, heels = UV.zero
         for near in [false, true] {
             let sign: Float = near ? 1 : -1
@@ -305,14 +333,29 @@ struct Biped: Rigging {
             let roll = FootRoll(
                 from: FootRoll(phase, duty: duty), to: FootRoll(phase, duty: walkDuty), amount: stroll)
             let grounded = moving * (1 - wind)
-            let hip = root + UV(-0.042 * sway * sign, 0.014 * sway * sign)
             let side = 0.052 * sign * s.large
+            let foot = gait?.feet[near ? 0 : 1]
+            var hip = root + UV(-0.042 * swaying * sign, 0.014 * swaying * sign)
+            if gait != nil { hip += UV(side * sin(pelvisYaw), side * sin(pelvisList)) }
             let length = leg
             let stance = 0.068 * sign * d.stance
             var heel = UV(mixf(stance, f.offset, moving), toe + f.height * moving * (1 - 0.56 * wind))
-            // The ankle rides up and forward over the ball of the foot
-            // before the shoe leaves the ground.
-            heel += UV(0.021, 0.047) * (roll.push * grounded)
+            if let foot {
+                // A captured step: the boot rolls on its own sole while it
+                // is down, so the ankle needs nothing added to clear it. One
+                // the motor keeps in place stays there, standing or not.
+                // Turning round, it steps round: each foot in turn, one
+                // step to every quarter turn.
+                let round = Float(m.turning) * max(0, sign * sin(Float(m.turned) * 2)) * (1 - d.air)
+                heel = UV(
+                    foot.kept ? foot.ankle.x : mixf(stance, foot.ankle.x, moving),
+                    toe + (foot.ankle.y - toe) * mixf(moving, 1, foot.lifted) * (1 - 0.56 * wind) + foot.rise
+                        + 0.05 * round)
+            } else {
+                // The ankle rides up and forward over the ball of the foot
+                // before the shoe leaves the ground.
+                heel += UV(0.021, 0.047) * (roll.push * grounded)
+            }
             let clock = phase * Float.pi * 2
             let forward = 0.5 + 0.5 * sign * d.lead
             let reachX = 0.57 + 0.43 * d.run
@@ -341,6 +384,10 @@ struct Biped: Rigging {
             heel.y = min(heel.y, hip.y - room)
             var anklePitch = f.toe * moving * 0.69 - 0.36 * d.air + d.grip * (1 - over) * 0.37
             anklePitch += (0.3 * roll.strike - 0.52 * roll.push) * grounded
+            if let foot {
+                let pitched = mixf(moving, 1, foot.lifted) * (1 - wind)
+                anklePitch = foot.pitch * pitched - 0.36 * d.air + d.grip * (1 - over) * 0.37
+            }
             anklePitch -= (1 - forward) * 0.44 * d.air
             anklePitch += seat * (pendulum - 0.33)
             if m.poleGrip > 0 {
@@ -366,7 +413,9 @@ struct Biped: Rigging {
             let loaded = 0.5 + 0.5 * sign * bias
             let extensionWeight: Float = young ? 0.44 : actor == .ninja || isPlayer ? 0.56 : 0.68
             let relaxed = resting * (extensionWeight + 0.24 * (loaded - 0.5))
-            let flexed = Skeleton.hinge(hip, heel, length.x, length.y, 1)
+            // A walking knee is all but straight at heel strike and again
+            // before the heel lifts; the usual give would bend it by 20°.
+            let flexed = Skeleton.hinge(hip, heel, length.x, length.y, 1, give: athlete ? mixf(0.035, 0.004, moving) : 0.035)
             let straight = mix2(hip, heel, length.x / (length.x + length.y))
             let knee = mix2(flexed, straight, relaxed)
             knees += 0.5 * knee
@@ -375,7 +424,8 @@ struct Biped: Rigging {
             sk.length(near ? .calfL : .calfR, knee, heel, side, length.y, gain: gain)
             sk.set(near ? .footL : .footR, heel, side, anklePitch, gain: gain)
 
-            let shoulder = shoulders + UV(sign * sway * 0.06, sign * 0.014 * sway)
+            var shoulder = shoulders + UV(sign * swaying * 0.06, sign * 0.014 * swaying)
+            if gait != nil { shoulder.x += sign * s.shoulderSpan * sin(chestYaw) }
             let swing = -cos(clock - 0.29)
             let az = sign * s.shoulderSpan
             let swingRest = 0.017 * sign * (0.78 + 0.22 * d.dtail)
@@ -384,7 +434,7 @@ struct Biped: Rigging {
             let armSwing = UV(0.047 + swing * 0.209, -0.187 + 0.097 * swing)
             // A walking arm hangs long and swings from the shoulder.
             let armWalk = UV(0.024 + swing * 0.142, -0.296 + 0.026 * swing * swing)
-            hand = mix2(hand, shoulder + mix2(armSwing, armWalk, stroll), moving)
+            hand = mix2(hand, shoulder + (gait?.hands[near ? 0 : 1] ?? mix2(armSwing, armWalk, stroll)), moving)
             let landing = ease((-d.reach - 0.38) * 0.59)
             let counterweight = mix2(UV(-0.219, -0.173), UV(0.186, -0.171), landing)
             hand = mix2(hand, shoulder + counterweight, wind)
@@ -398,6 +448,9 @@ struct Biped: Rigging {
             hand += UV(0.163, -0.037) * (arc * (1 - 0.78 * landing))
             if isPlayer && !near {
                 hand = tucked + turned(UV(0.049, 0.004), bend)
+                // Without the ball the far arm swings as the near one does,
+                // wherever the football cast lets it.
+                if m.hasLooseBall, let gait { hand = mix2(hand, shoulder + gait.hands[1], moving) }
             } else {
                 let grip = near ? d.hand : d.other
                 let pinned = grip + UV(near ? -0.011 : -0.029, 0.021)
@@ -439,6 +492,12 @@ struct Biped: Rigging {
                 isPlayer && !near ? freeAngle : freeAngle + reach * atan2(sin(1.26 - freeAngle), cos(1.26 - freeAngle))
             let palm: Bone = near ? .handL : .handR
             sk.set(palm, hand, az, handAngle - 0.088 * resting, gain: gain)
+            if let gait, moving > 0, !isPlayer || near || m.hasLooseBall {
+                // Walking the hands pass a little outside the shoulders,
+                // running a little inside them, as captured.
+                let drop = moving * atan2(gait.handOut[near ? 0 : 1], max(0.08, shoulder.y - hand.y))
+                sk.move([upper, lower, palm], turn: rx(-sign * drop), about: sk.origin(upper))
+            }
             if resting > 0, !isPlayer || near {
                 // The elbows clear the ribs. Rotate the whole chain about
                 // the humeral head, without moving the socket or changing

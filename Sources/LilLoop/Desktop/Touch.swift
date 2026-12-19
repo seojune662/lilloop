@@ -308,11 +308,21 @@ extension Director {
         item("장난 모드", on: options.meddles) { director in
             director.model.space(\.meddles, !director.options.meddles)
         }
-        // 사용자 요청(2026-12-19): 미식축구·축구 선수의 동료 둘 (PitchPlay.swift).
+        // 사용자 요청(2026-12-19): 미식축구·축구 선수의 동료 (PitchPlay.swift). 한 명으로 시작해
+        // ＋로 계속 더한다; the row keeps the menu open, so ＋ can be pressed again and again.
         if PitchSession.plays(options.character) {
             item(PitchSession.title(for: options.character), on: options.playsWithTeammates) { director in
                 director.model.space(\.playsWithTeammates, !director.options.playsWithTeammates)
             }.isEnabled = model.explores
+            if options.playsWithTeammates, model.explores {
+                let row = NSMenuItem()
+                row.view = TeammateRow(count: options.teammateCount) { [weak self] change in
+                    guard let self, self.model.setup == nil else { return change }
+                    self.model.space(\.teammateCount, change)
+                    return self.options.teammateCount
+                }
+                menu.addItem(row)
+            }
         }
         if model.onBoxes != nil {
             if model.linkedWindow {

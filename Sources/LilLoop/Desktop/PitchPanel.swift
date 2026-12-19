@@ -2,10 +2,10 @@ import AppKit
 import LoopArt
 import LoopCore
 
-/// 사용자 요청(2026-12-19): 미식축구·축구 선수의 동료 둘과 공, 조준선을 그리는 화면.
+/// 사용자 요청(2026-12-19): 미식축구·축구 선수의 동료들과 공, 조준선을 그리는 화면.
 ///
 /// One transparent panel over the whole visible frame of the display. It
-/// draws the two teammates, the free ball and the dotted line of a pass
+/// draws the teammates, the free ball and the dotted line of a pass
 /// being aimed; the player's own character stays in CompanionPanel. It
 /// takes the mouse only while the pointer is on a teammate's picture or on
 /// the ball, never becomes key, and never takes over a drag that began in
@@ -14,6 +14,8 @@ import LoopCore
     struct Mate {
         let index: Int
         let foot: CGPoint
+        /// What it stands on, or is over: the floor or the top of a window.
+        let ground: CGFloat
         let height: CGFloat
         let figure: RenderedFigure?
         let lifted: Bool
@@ -106,8 +108,9 @@ import LoopCore
             parts.sprite.shadowOffset = CGSize(width: 0, height: -shade.drop)
             parts.sprite.shadowRadius = shade.blur
             parts.sprite.shadowOpacity = Float(shade.opacity)
-            // A soft patch on the floor where the feet are, gone once they leave it.
-            let floor = camera.minY + 6
+            // A soft patch where the feet are, on the floor or the window
+            // top under them, fading as they leave it.
+            let floor = mate.ground
             let up = max(0, mate.foot.y - floor)
             let radius = mate.height * 0.3 * max(0.4, 1 - up / (mate.height * 1.4))
             parts.contact.isHidden = mate.lifted && up > mate.height * 1.2
