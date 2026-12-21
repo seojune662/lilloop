@@ -448,7 +448,7 @@ import Testing
     @Test func everyCharacterHasAnArticulatedSurfaceAndMatchingHitMask() throws {
         let studio = Kinetic.shared
         #expect(studio.available)
-        for actor in DesktopActor.allCases {
+        for actor in DesktopActor.allCases where actor.hasItsFiles {
             let stages: [Stage] = actor == .original ? Stage.allCases : [.adult]
             for stage in stages {
                 for yaw: CGFloat in [0, .pi / 2, .pi] {

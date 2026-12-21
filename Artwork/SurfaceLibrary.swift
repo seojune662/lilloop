@@ -178,7 +178,9 @@ struct SurfaceProjection {
             if stage != .baby {
                 use(Self(.twill, 0.52, width: 0.14, height: 0.23, top: 0.1), [.thighL, .thighR, .pelvis])
             }
-        case .robot, .knight:
+        case .robot, .knight, .gamst:
+            // Gamst is one bound model whose texture already has its weave
+            // (Kinetic.metal draws no fibre on bound points).
             break
         }
         return result

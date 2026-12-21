@@ -153,9 +153,11 @@ extension DesktopActor {
 extension Director {
     /// A double-click continues forward so that a newly cleared hurdle
     /// doesn't lure the walker back. With no route, try a vertical hop.
+    /// A rider on a scooter does not vault or pull himself up.
     @discardableResult
     func startParkour(in yard: Playground, at now: Double, direction: CGFloat? = nil, range: CGFloat) -> Bool {
-        guard options.usesPlatforms, !options.pin, !personal, !reduced, model.game.timer?.running != true,
+        guard !options.character.onWheels,
+            options.usesPlatforms, !options.pin, !personal, !reduced, model.game.timer?.running != true,
             grip == nil, pendingDrop == nil, settling == nil, flight == nil, panel.life.toss == nil,
             parkour == nil
         else { return false }

@@ -38,15 +38,65 @@ package struct Antic: Sendable, Equatable {
     /// Rude. Only when the player has switched that on, and never for a
     /// child of their own.
     package var cheeky: Bool
+    /// How far the turn is drawn ahead of the feet and behind them, in body
+    /// lengths, when that is not the same both ways (감스트 goes over his
+    /// handlebar ahead and leaves the scooter behind). It is then only done
+    /// where the foothold has that much clear on each side the way it faces,
+    /// riding there first if need be (`placement`).
+    package var reach: Reach?
+
+    package struct Reach: Sendable, Equatable {
+        package var ahead: CGFloat
+        package var behind: CGFloat
+        package init(ahead: CGFloat, behind: CGFloat) { self.ahead = ahead; self.behind = behind }
+    }
 
     package init(
         _ name: String, title: String, seconds: ClosedRange<Double>, weight: CGFloat = 1,
         occasion: Occasion = .idle, seated: Bool = false, facesViewer: Bool = false, room: CGFloat = 0.6,
-        headroom: CGFloat = 1.15, energy: ClosedRange<CGFloat> = 0.25...1, cheeky: Bool = false
+        headroom: CGFloat = 1.15, energy: ClosedRange<CGFloat> = 0.25...1, cheeky: Bool = false, reach: Reach? = nil
     ) {
         self.name = name; self.title = title; self.seconds = seconds; self.weight = weight
         self.occasion = occasion; self.seated = seated; self.facesViewer = facesViewer
         self.room = room; self.headroom = headroom; self.energy = energy; self.cheeky = cheeky
+        self.reach = reach
+    }
+
+    /// Where on a foothold a turn with `reach` can be done facing one way:
+    /// the stretch of it with that much clear ahead and behind.
+    package func stretch(on base: Foothold, facing: CGFloat, height: CGFloat) -> ClosedRange<CGFloat>? {
+        guard let reach else { return base.low...base.high }
+        let low = base.low + (facing > 0 ? reach.behind : reach.ahead) * height
+        let high = base.high - (facing > 0 ? reach.ahead : reach.behind) * height
+        return low <= high ? low...high : nil
+    }
+
+    package enum Placement: Equatable {
+        /// Where the body stands, the way it faces.
+        case here
+        /// Ridden (walked) to there, facing the way it went.
+        case go(CGFloat)
+        /// Not on this foothold.
+        case nowhere
+    }
+
+    /// Whether the turn can be done where the body stands and faces or, if
+    /// not, the nearest place it can get to on the same foothold and face
+    /// the way it went there, a little way inside the stretch so that it
+    /// still fits if it stops a little short or runs a little on.
+    package func placement(at x: CGFloat, facing: CGFloat, on base: Foothold, height: CGFloat) -> Placement {
+        if let here = stretch(on: base, facing: facing, height: height), here.contains(x) { return .here }
+        var best: CGFloat?
+        for side: CGFloat in [1, -1] {
+            guard let room = stretch(on: base, facing: side, height: height) else { continue }
+            let inside = min(0.25 * height, (room.upperBound - room.lowerBound) / 2)
+            // Far enough the way it is to face for it to turn round on the way.
+            let spot = side > 0 ? max(x + 0.3 * height, room.lowerBound + inside)
+                : min(x - 0.3 * height, room.upperBound - inside)
+            guard spot >= room.lowerBound, spot <= room.upperBound else { continue }
+            if best.map({ abs(spot - x) < abs($0 - x) }) ?? true { best = spot }
+        }
+        return best.map { .go($0) } ?? .nowhere
     }
 }
 
@@ -92,6 +142,7 @@ package struct Repertoire: Sendable {
         case .owl: .owl
         case .parrot: .parrot
         case .puffin: .puffin
+        case .gamst: .gamst
         }
     }
 }

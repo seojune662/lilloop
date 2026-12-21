@@ -58,6 +58,12 @@ struct Temper: Sendable {
         if actor.isBird {
             (watches, touches, sits, hurdles, mounts, lull) = (0.4, 0.3, 0, 0, 0.2, 5)
             (near, far, low, high, rest, eye) = (0.2, 0.36, 0, 0.5, 0.12, 0.62)
+        } else if actor.onWheels {
+            // Seated on a scooter with both hands on the grips: it stops to
+            // look at things, and that is all. No hand goes out, nothing is
+            // sat on or jumped over, no button is climbed onto.
+            (watches, touches, sits, hurdles, mounts, lull) = (0.35, 0, 0, 0, 0, 6)
+            (near, far, low, high, rest, eye) = (0.3, 0.6, 0, 0.9, 0.62, 0.86)
         } else if actor == .original && stage == .baby {
             (watches, touches, sits, hurdles, mounts, lull) = (0.75, 0.7, 0, 0, 0.12, 4.5)
             (near, far, low, high, rest, eye) = (0.3, 0.52, 0, 0.5, 0.2, 0.42)
@@ -196,6 +202,9 @@ struct Interest: Sendable {
         var whim: UInt64 = 0
         var haulAgain = false
         var bent: (handle: Int, rail: Foothold.ID, spot: CGFloat, until: Double)?
+        /// On wheels: no crash after a landing before this (PlaySimulation.landed).
+        /// Every crash turn pushes it on (`start`).
+        var crashFree = 0.0
     }
     /// Always exactly one.
     private var fancy: [Fancy]
@@ -511,7 +520,8 @@ struct Interest: Sendable {
                 repertoire.antics.indices.contains(plan.index),
                 fits(
                     repertoire.antics[plan.index], repertoire.antics[plan.index].occasion, on: base, at: p,
-                    height: height, energy: energy, in: world)
+                    height: height, energy: energy, in: world),
+                repertoire.antics[plan.index].placement(at: p.x, facing: facing, on: base, height: height) == .here
             {
                 return start(plan.index, from: p, on: base, facing: facing, time: time)
             }
@@ -544,7 +554,18 @@ struct Interest: Sendable {
         let draw = chance() * total
         let index = choices.first { draw < $0.upTo }?.index ?? last.index
         let half = min(repertoire.antics[index].room * height, base.high - base.low) / 2
-        let spot = min(base.high - half, max(base.low + half, p.x))
+        var spot = min(base.high - half, max(base.low + half, p.x))
+        if repertoire.antics[index].reach != nil {
+            // Drawn further one way than the other: clear that much ahead
+            // and behind the way it will face.
+            switch repertoire.antics[index].placement(at: p.x, facing: facing, on: base, height: height) {
+            case .here: spot = p.x
+            case .go(let x): spot = x
+            case .nowhere:
+                amused = time + 2
+                return nil
+            }
+        }
         if abs(spot - p.x) > 0.1 * h {
             staged = (index, base.id, spot, time + 5)
             return .go(
@@ -567,6 +588,12 @@ struct Interest: Sendable {
             fancy[0].pokeMemory.remember(index)
         } else {
             fancy[0].idleMemory.remember(index)
+        }
+        if antic.name == "crash" {
+            // On wheels, any crash, asked for or its own, holds off the next
+            // one after a hard landing (PlaySimulation.crash): riding away
+            // and off the edge, he is not thrown again a second later.
+            crashFree = max(crashFree, time + length + GamstCues.crashRest.lowerBound)
         }
         poked = nil
         return .stay(min(length, Self.glance), face: facing)
@@ -613,6 +640,12 @@ struct Interest: Sendable {
         return perform(
             .poked, from: p, on: base, facing: facing, height: height, energy: energy, in: world, time: time,
             body: body)
+    }
+
+    /// On wheels: when the next hard landing may throw it over the handlebar.
+    var crashFree: Double {
+        get { fancy[0].crashFree }
+        set { fancy[0].crashFree = newValue }
     }
 
     /// A turn by name, now, whatever the odds. Returns how long it lasts.
@@ -852,7 +885,7 @@ struct Interest: Sendable {
         from p: CGPoint, on base: Foothold, facing: CGFloat, energy: CGFloat, in world: Playfield, time: Double,
         body: Ability, only: (rect: CGRect, draw: CGFloat)? = nil, dry: Bool = false
     ) -> (aim: Aim, after: (rect: CGRect, draw: CGFloat)?, rect: CGRect, draw: CGFloat)? {
-        guard !body.wings else { return nil }
+        guard !body.wings, !body.wheels else { return nil }
         let h = world.scale
         let clear = min(body.jump * (0.84 + energy * 0.16), (world.top - base.y) / h - 1.058)
         var best: (score: CGFloat, aim: Aim, after: (rect: CGRect, draw: CGFloat)?, rect: CGRect, draw: CGFloat)?
@@ -1107,7 +1140,8 @@ struct Interest: Sendable {
         from p: CGPoint, on base: Foothold, facing: CGFloat, height: CGFloat, in world: Playfield, time: Double,
         body: Ability
     ) -> Wish? {
-        guard mischief, fancy[0].haul == nil, time >= fancy[0].meddled, !fancy[0].handles.isEmpty else { return nil }
+        guard mischief, !body.wheels, fancy[0].haul == nil, time >= fancy[0].meddled, !fancy[0].handles.isEmpty
+        else { return nil }
         let h = world.scale
         // Not every time it stands near one.
         guard whim() < 0.65 else {

@@ -89,6 +89,7 @@ enum Cast {
         case .owl: OwlCast()
         case .parrot: ParrotCast()
         case .puffin: PuffinCast()
+        case .gamst: GamstCast()
         }
     }
 }

@@ -10,7 +10,8 @@ struct TrickChoice: Identifiable {
         var choices: [Self] = []
         if actor == .silk { choices.append(Self(title: "줄 타고 건너기", action: .swing)) }
         if actor == .jet { choices.append(Self(title: "추진 비행", action: .boost)) }
-        choices.append(Self(title: actor.throwTitle, action: .toss))
+        // A rider keeps his hands on the grips (DesktopActor.onWheels).
+        if !actor.onWheels { choices.append(Self(title: actor.throwTitle, action: .toss)) }
         if let title = actor.bankTitle { choices.append(Self(title: title, action: .bank)) }
         if actor.canRide(stage: stage) { choices.append(Self(title: "폴 오르내리기", action: .pole)) }
         for turn in Repertoire.of(actor, stage: stage).antics {

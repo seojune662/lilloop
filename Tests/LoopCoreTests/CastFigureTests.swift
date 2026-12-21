@@ -20,7 +20,7 @@ import simd
             for actor in CastFigure.cast { #expect(CastFigure.whole(actor) == nil) }
             return
         }
-        for actor in CastFigure.cast {
+        for actor in CastFigure.cast where actor.hasItsFiles {
             let whole = try #require(CastFigure.whole(actor), "Media/Cast/\(actor.rawValue).glb did not load")
             let model = whole.model
             let follow = CastFigure.follow(model)

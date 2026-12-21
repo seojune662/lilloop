@@ -82,7 +82,7 @@ import LoopArt
     /// Rehearse each selection with the same controls as the Store. A
     /// missing turn or a character without a sample is a broken catalog.
     static func tricks(to url: URL) throws {
-        precondition(Set(selections.map { $0.0 }) == Set(DesktopActor.allCases))
+        precondition(Set(selections.map { $0.0 }) == Set(DesktopActor.released))
         let width = 1920, height = 2376
         let c = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,

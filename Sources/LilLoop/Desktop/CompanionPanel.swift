@@ -11,7 +11,7 @@ final class CompanionPanel: NSPanel {
     var wardrobe = Preferences()
     var actor: DesktopActor = .original { didSet {if oldValue != actor {poseInFlight=nil}} }
     private(set) var poseInFlight: LiveMotion?
-    private var miniature: RenderedFigure?
+    private(set) var miniature: RenderedFigure?
     private var visibleModel: Kinetic.Prepared?
     var photo: CGImage?
     var permitsDrag = true { didSet { if oldValue != permitsDrag { refreshInput() } } }

@@ -7,10 +7,13 @@ struct Ability: Sendable {
     let actor: DesktopActor
     let run, jump, reach, climb, stride: CGFloat
     let wings: Bool
+    /// On a scooter: no hands free to grip, so no climbing and no vaults.
+    let wheels: Bool
     let gravity: CGFloat = 13.4
     init(_ actor: DesktopActor, stage: Stage) {
         self.actor = actor
         wings = [.mallard, .puffin, .parrot, .owl, .jet].contains(actor)
+        wheels = actor.onWheels
         let values: (CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)
         switch actor {
         case .tabby, .tuxedo, .siamese: values = (2.76, 1.85, 0.86, 1.47, 0.86)
@@ -28,6 +31,8 @@ struct Ability: Sendable {
         case .original where stage == .senior || stage == .toddler: values = (1.52, 0.82, 0.86, 0.92, 0.84)
         case .original: values = (2.18, 1.16, 0.96, 1.11, 1.02)
         case .penguin, .chick: values = (1.54, 0.93, 0.65, 0.88, 0.55)
+        // A small electric scooter: a steady roll and a little hop, no reach.
+        case .gamst: values = (2.2, 0.42, 0, 0, 1.02)
         default: values = (2.91, 1.23, 0.82, 1.73, 0.63)
         }
         (run, jump, reach, climb, stride) = values
@@ -205,7 +210,7 @@ struct Curiosity: Sendable {
         // and an arm's length is gripped and pulled up onto. A taller side
         // is not scaled: the way up is another foothold, or there is none.
         let canGrab =
-            !ability.wings && rise > 0.56 && face != nil && gapToFace > 0.21 && rise < jump + ability.reach - 0.04
+            !ability.wings && !ability.wheels && rise > 0.56 && face != nil && gapToFace > 0.21 && rise < jump + ability.reach - 0.04
             && gapToFace - abs(start.nearest(face ?? origin.x) - origin.x) / h < max(0.54, run * 0.51)
         if canGrab, let face, rise >= jump - 0.18 || (draw < 0.43 && rise > 0.86) {
             result.lip = face
@@ -244,7 +249,7 @@ struct Curiosity: Sendable {
         _ edge: Foothold, from p: CGPoint, on base: Foothold, in world: Playfield,
         energy: CGFloat, draw: CGFloat
     ) -> Aim? {
-        guard edge.id != base.id, let r = edge.perch?.frame, !ability.wings else { return nil }
+        guard edge.id != base.id, let r = edge.perch?.frame, !ability.wings, !ability.wheels else { return nil }
         let h = world.scale
         let side: CGFloat = r.midX > p.x ? 1 : -1
         let near = side > 0 ? r.minX : r.maxX

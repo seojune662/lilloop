@@ -180,7 +180,8 @@ import Testing
     }
 
     @Test func everyCharacterCanChaseItsOwnObjectAndUseItsAccessiblePoles() {
-        for actor in DesktopActor.allCases {
+        // A rider keeps his hands on the grips: no throws (GamstRideTests).
+        for actor in DesktopActor.allCases where !actor.onWheels {
             for age in actor == .original ? Stage.allCases : [.adult] {
                 var game = PlaySimulation(in: stage, from: yard.ground(at: 96), actor: actor, stage: age, seed: 5)
                 game.isPlayful = true
@@ -213,7 +214,7 @@ import Testing
     }
 
     @Test func toysAreVisibleBeforeReleaseAndReachedBeforeTheyDisappear() {
-        for actor in DesktopActor.allCases where !actor.playsBall && actor != .corgi {
+        for actor in DesktopActor.allCases where !actor.playsBall && actor != .corgi && !actor.onWheels {
             for age in actor == .original ? Stage.allCases : [.adult] {
                 for right in [true, false] {
                     var game = PlaySimulation(

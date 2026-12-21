@@ -154,6 +154,13 @@ struct FootballCast: CastMember {
         else { return }
         study.head.y = study.shoulder.y - (fit.head - fit.shoulder)
         study.shoulderSpan = fit.span
+        // The chest of the uniform made in code is built leaning ahead of
+        // its shoulders, and the rig tips it back by that much. The model's
+        // chest stands over its hips as it was made: tipped back too, it
+        // left its own neck and shoulder joints behind the head and the
+        // arms, by a fiftieth of his height standing and three times that
+        // on the move, and the neck was drawn out ahead to the head.
+        if FootballModel.seated { study.chestLean = (0, 0) }
         // The model's own arms, which are shorter than the uniform made in
         // code has them: drawn out to that length, jointed where the
         // model's elbows are, only while a hand holds on, climbs or
@@ -574,7 +581,7 @@ struct FootballCast: CastMember {
             AthleteTailoring.compact(&mesh)
             let rest = Biped(.football, kit: kit).pose(LiveMotion(), view: .wall)
             if let place = FootballModel.place(model, rest: rest) {
-                mesh.bind(FootballModel.shouldered(model), page: mesh.textile.swatches.count - 1,
+                mesh.bind(FootballModel.shouldered(FootballModel.helmeted(model)), page: mesh.textile.swatches.count - 1,
                           follow: FootballModel.follow(model), place: place, finish: FootballModel.finish)
             }
             return
@@ -2948,6 +2955,9 @@ struct FootballCast: CastMember {
         AthleteTailoring.poseHips(&sk)
         AthleteTailoring.poseJointTube(&sk, upper: .armL, lower: .elbowL, rings: Spare.elbowL, length: 0.166, span: 0.030)
         AthleteTailoring.poseJointTube(&sk, upper: .armR, lower: .elbowR, rings: Spare.elbowR, length: 0.166, span: 0.030)
+        // The model's head on its chest's own neck, once every turn has
+        // said where he looks; none of them reaches for the head after this.
+        if modelKnuckles != nil { FootballModel.seat(&sk) }
         // Last of all, the whole figure goes round (LoopCore/PoleDismount.swift).
         AerialRig.tumble(&sk, m)
     }

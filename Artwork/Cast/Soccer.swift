@@ -573,7 +573,8 @@ struct SoccerCast: CastMember {
         }
     }
 
-    private enum Part {
+    enum Part {
+        /// Little finger to index: the near hand's, then the far one's.
         static let fingersL: [Bone] = [.prop0, .prop1, .prop2, .prop3]
         static let fingersR: [Bone] = [.prop4, .prop5, .prop6, .prop7]
         static let lids = Bone.prop8
@@ -1894,8 +1895,19 @@ struct SoccerCast: CastMember {
 
     private func fingers(_ sk: inout Skeleton, near: Bool, curl: Float) {
         let parent: Bone = near ? .handL : .handR
+        let toPalm: Float = near ? 1 : -1
+        if let knuckles = SoccerModel.knuckles.map({ near ? $0.near : $0.far }) {
+            // The whole model's fingers hang loose as it was made
+            // (MixamoBinding.relaxed), each one stiff piece: they turn at
+            // its own knuckles, from there, to open or to close.
+            let turn = SoccerModel.fingerTurn(curl)
+            for (bone, knuckle) in zip(near ? Part.fingersL : Part.fingersR, knuckles) {
+                sk.attach(bone, to: parent, at: knuckle, rot: rx(toPalm * turn))
+            }
+            return
+        }
         for (i, bone) in (near ? Part.fingersL : Part.fingersR).enumerated() {
-            sk.attach(bone, to: parent, at: V(-0.011 + Float(i) * 0.007, -0.039 + Float(i == 3 ? 1 : 0) * 0.004, 0), rot: rx((near ? 1 : -1) * curl))
+            sk.attach(bone, to: parent, at: V(-0.011 + Float(i) * 0.007, -0.039 + Float(i == 3 ? 1 : 0) * 0.004, 0), rot: rx(toPalm * curl))
         }
     }
 

@@ -14,6 +14,8 @@ import simd
 /// Files: Media/Football/Body.glb (decoded, Mixamo joint names, facing +x,
 /// one unit tall) and Media/Football/<team id>.jpg. LILLOOP_FOOTBALL_MODEL
 /// and LILLOOP_FOOTBALL_TEAMS (a folder) stand in for them when set.
+/// LILLOOP_FOOTBALL_NECK=old holds the head, neck and chest as they were
+/// before the head was seated on the chest (`seated`), to compare.
 enum FootballModel {
     private static let bundle =
         Bundle.main.url(forResource: "LilLoop_LoopArt", withExtension: "bundle").flatMap(Bundle.init(url:)) ?? Bundle.module
@@ -21,6 +23,11 @@ enum FootballModel {
 
     /// The team whose uniform the body was made in; its own texture is theirs.
     static let ownTeam = "nfl-lar"
+
+    /// The head sits on the chest's own neck, the chest stands over its
+    /// hips, and the helmet is one hard piece that stops at the pads
+    /// (FootballCast.tune and finish, `seat`, `helmeted`).
+    static let seated = environment["LILLOOP_FOOTBALL_NECK"] != "old"
 
     static let shared: RiggedModel? = {
         let url = environment["LILLOOP_FOOTBALL_MODEL"].map(URL.init(fileURLWithPath:))
@@ -640,6 +647,91 @@ enum FootballModel {
     /// deltoid under it; what hangs round the upper arm goes with the arm
     /// (MixamoBinding.shouldered).
     static func shouldered(_ model: RiggedModel) -> RiggedModel { MixamoBinding.shouldered(model) }
+
+    /// Where the model's head joint is in its chest's own axes, as the rig
+    /// holds the chest (`place`): the head's place on the chest in every
+    /// pose (`seat`). The chest is the same under every uniform.
+    static let headSeat: V? = shared.flatMap { model -> V? in
+        let rest = Biped(.football).pose(LiveMotion(), view: .wall)
+        guard let chest = place(model, rest: rest)?[.trunk], let head = at(model, "Head") else { return nil }
+        return chest.bind.local(head)
+    }
+
+    /// How far the helmet nods against the chest, in radians, down and up:
+    /// as far as its mask clears the chest and its rim the back of the
+    /// pads. `far` is how much of its facing is across the chest toward
+    /// the far shoulder, where the mask has less room to come down.
+    static func nod(far: Float) -> ClosedRange<Float> { (-0.26 + 0.17 * sat(far / 0.94))...0.79 }
+
+    /// How far it tips to either side before its edge is on a shoulder.
+    static let tip: ClosedRange<Float> = -0.35...0.35
+
+    /// An angle kept inside `range`: untouched in the middle, and eased
+    /// up to each end rather than stopped dead at it.
+    static func held(_ rise: Float, in range: ClosedRange<Float>) -> Float {
+        let knee: Float = 0.12
+        let high = range.upperBound - knee, low = range.lowerBound + knee
+        if rise > high { return range.upperBound - knee * exp(-(rise - high) / knee) }
+        if rise < low { return range.lowerBound + knee * exp((rise - low) / knee) }
+        return rise
+    }
+
+    /// The head put on the chest's own neck, after every turn has had its
+    /// say about where he looks. First the nod and the tip to one side: a
+    /// hard helmet stops where it meets the pads, and a turn that asks for
+    /// more (eyes on a ball at his feet, or along a lofted pass with the
+    /// chest side-on) gets what there is; how far he looks to either side
+    /// is left alone. Then the place: the model's head joint where its
+    /// chest holds it (`headSeat`).
+    static func seat(_ sk: inout Skeleton) {
+        guard seated, let seat = headSeat else { return }
+        let chest = sk.turn(.trunk), up = chest * up3
+        let ahead = sk.turn(.head) * right3
+        let level = ahead - simd_dot(ahead, up) * up
+        let length = simd_length(level)
+        if length > 1e-4 {
+            let rise = atan2(simd_dot(ahead, up), length)
+            let kept = held(rise, in: nod(far: -simd_dot(level, chest * front3) / length))
+            if abs(kept - rise) > 1e-6 {
+                sk.swivel(.head, rot(simd_normalize(simd_cross(level, up)), kept - rise))
+            }
+        }
+        // And the tip to one side, about where it now faces.
+        let facing = sk.turn(.head) * right3, crown = sk.turn(.head) * up3
+        let upright = up - simd_dot(up, facing) * facing
+        if simd_length(upright) > 1e-4 {
+            let square = simd_normalize(upright)
+            let tipped = atan2(simd_dot(crown, simd_cross(facing, square)), simd_dot(crown, square))
+            let kept = held(tipped, in: tip)
+            if abs(kept - tipped) > 1e-6 { sk.swivel(.head, rot(facing, kept - tipped)) }
+        }
+        sk.move([.head], by: sk.origin(.trunk) + sk.basis(.trunk) * seat - sk.origin(.head))
+    }
+
+    /// The helmet is one hard shell with its mask, and whoever rigged the
+    /// model shared its lower half and the whole mask between the head and
+    /// the neck as if it were skin (the mask's lowest bars follow the head
+    /// by less than half). Our neck goes with the chest, so the shell was
+    /// drawn out of shape between the two whenever the head turned or
+    /// nodded. What follows the head more than any other joint is the
+    /// helmet and what is inside it, and follows the head alone; the skin
+    /// of the neck under its rim keeps the shares it was given.
+    static func helmeted(_ model: RiggedModel) -> RiggedModel {
+        guard seated else { return model }
+        var out = model
+        let head = Set(model.names.indices.filter {
+            model.names[$0].replacingOccurrences(of: "mixamorig:", with: "").hasPrefix("Head")
+        })
+        for i in model.positions.indices {
+            let w = model.weights[i]
+            var best = 0
+            for k in 1..<4 where w[k] > w[best] { best = k }
+            guard head.contains(model.joints[i][best]) else { continue }
+            out.joints[i] = SIMD4(repeating: model.joints[i][best])
+            out.weights[i] = V4(1, 0, 0, 0)
+        }
+        return out
+    }
 
     /// What each point is made of, read from its colour and what it
     /// follows: a lacquered helmet with a glass visor, skin, the knit of

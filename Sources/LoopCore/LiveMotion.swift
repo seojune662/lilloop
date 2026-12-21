@@ -51,7 +51,8 @@ package struct LiveMotion: Sendable, Equatable {
     package var braceAge: CGFloat = 0
     package var seconds: CGFloat = 0
     package var stride: CGFloat = 0
-    /// The football and soccer players only: body heights walked, forward
+    /// The football and soccer players only (and a scooter's wheels, which
+    /// read the first): body heights walked, forward
     /// (backward counts down), and where each foot last went down, so that
     /// the rig keeps a planted boot in its place (AthleteStride.Plant);
     /// radians turned round so far, and how fast they are turning now
@@ -559,6 +560,11 @@ struct MotorControl: Sendable {
             pose.stride += dt * (0.12 + 0.54 * (1 - pose.air) * effort)
         } else {
             var advance = way * traveled / pelvisStep
+            if body.wheels {
+                // Wheels turn as far as the ground goes by under them,
+                // backwards when it rolls back.
+                pose.travel += (v.x * cos(pose.heading) < 0 ? -1 : 1) * traveled
+            }
             if athlete {
                 pose.travel += way * traveled
                 if traveled > 0 { lastWay = way }

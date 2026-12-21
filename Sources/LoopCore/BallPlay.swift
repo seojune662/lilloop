@@ -40,7 +40,7 @@ package extension DesktopActor {
         case .ninja, .astronaut: .star
         case .mallard, .chick, .panda: .seed
         case .fox: .berry
-        case .original, .silk, .firefighter: .bead
+        case .original, .silk, .firefighter, .gamst: .bead
         }
     }
 
@@ -66,6 +66,7 @@ package extension DesktopActor {
         case .original: "공 굴리기"
         case .silk: "곡예공 받기"
         case .firefighter: "구조 공 회수하기"
+        case .gamst: "구슬 쫓기"  // not offered: his hands stay on the grips
         }
     }
 
@@ -82,9 +83,11 @@ package extension DesktopActor {
     }
 
     /// Leave the poles to bodies that can support themselves with hands
-    /// or front paws. The birds and ground animals have their own games.
+    /// or front paws. The birds and ground animals have their own games,
+    /// and a rider keeps his hands on the scooter's grips.
     func canRide(stage: Stage) -> Bool {
-        wearsGear || isCat || self == .raccoon || self == .panda
+        guard !onWheels else { return false }
+        return wearsGear || isCat || self == .raccoon || self == .panda
             || (self == .original && stage != .baby && stage != .toddler)
     }
 }

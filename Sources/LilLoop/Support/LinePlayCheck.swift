@@ -121,7 +121,7 @@ import LoopCore
                 for cheeky in [false, true] {
                     let menu = TrickChoice.choices(for: actor, stage: stage, cheeky: cheeky)
                     precondition(Set(menu.map(\.id)).count == menu.count)
-                    precondition(menu.contains { $0.action == .toss })
+                    precondition(menu.contains { $0.action == .toss } == !actor.onWheels)
                     precondition(menu.contains { $0.action == .bank } == (actor.bankTitle != nil))
                     precondition(menu.contains { $0.action == .pole } == actor.canRide(stage: stage))
                     for act in acts {
@@ -148,7 +148,8 @@ import LoopCore
         let host = CALayer()
         host.addSublayer(display.layer)
         var used = Set<PlayToy>()
-        for actor in DesktopActor.allCases + [.soccer, .football, .corgi, .football, .panda] {
+        // A rider on a scooter throws nothing (DesktopActor.onWheels).
+        for actor in DesktopActor.allCases.filter({ !$0.onWheels }) + [.soccer, .football, .corgi, .football, .panda] {
             var s = PlaySimulation(in: land, from: yard.ground(at: -310), actor: actor, stage: .adult, seed: 7)
             s.isPlayful = true
             s.isCurious = true

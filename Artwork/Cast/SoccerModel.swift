@@ -28,12 +28,15 @@ import simd
 /// LILLOOP_SOCCER_MODEL names another file to use, or "off" for the player
 /// made in code. LILLOOP_SOCCER_REGIONS=1 paints each region flat, and
 /// LILLOOP_SOCCER_DUMP=<folder> writes each kit's pages there.
+/// LILLOOP_SOCCER_FINGERS=old keeps each hand one stiff piece, fingers and
+/// all; LILLOOP_SOCCER_STRAYS=keep, the weights that tie other skin to a hand.
 enum SoccerModel {
     private static let bundle =
         Bundle.main.url(forResource: "LilLoop_LoopArt", withExtension: "bundle").flatMap(Bundle.init(url:)) ?? Bundle.module
     private static let environment = ProcessInfo.processInfo.environment
 
-    static let shared: RiggedModel? = {
+    /// The file as it is read, before anything is done to it.
+    static let raw: RiggedModel? = {
         let choice = environment["LILLOOP_SOCCER_MODEL"]
         guard choice != "off" else { return nil }
         let url = choice.map(URL.init(fileURLWithPath:))
@@ -41,10 +44,16 @@ enum SoccerModel {
         guard let url, let data = try? Data(contentsOf: url), let model = try? RiggedModel(glb: data),
             model.texture != nil, Fit(model) != nil
         else { return nil }
-        // The sleeves go with the arms and the hands hang loose, as on
-        // every Mixamo model on our rig (MixamoBinding).
-        return MixamoBinding.relaxed(MixamoBinding.shouldered(model))
+        return model
     }()
+
+    static let shared: RiggedModel? = raw.map { model in
+        // The sleeves go with the arms and the hands hang loose, as on
+        // every Mixamo model on our rig (MixamoBinding); its far thigh lets
+        // go of the hand that Tripo's weights tied a patch of it to.
+        let own = environment["LILLOOP_SOCCER_STRAYS"] == "keep" ? model : MixamoBinding.ownHands(model)
+        return MixamoBinding.relaxed(MixamoBinding.shouldered(own))
+    }
 
     static let fit: Fit? = shared.flatMap(Fit.init)
 
@@ -118,9 +127,49 @@ enum SoccerModel {
             case "UpLeg": return side(.thighL, .thighR)
             case "Leg": return side(.calfL, .calfR)
             case "Foot", "ToeBase", "Toe_End": return side(.footL, .footR)
-            default: return part.hasPrefix("Hand") ? side(.handL, .handR) : nil
+            default:
+                guard part.hasPrefix("Hand") else { return nil }
+                // Each finger turns at its knuckle on the spare bone the rig
+                // curls it with (SoccerCast.fingers); the thumb stays with the hand.
+                if knuckles != nil, let finger = fingerNames.firstIndex(where: { part.hasPrefix("Hand" + $0) }) {
+                    return (near ? SoccerCast.Part.fingersL : SoccerCast.Part.fingersR)[finger]
+                }
+                return side(.handL, .handR)
             }
         }
+    }
+
+    /// The fingers our rig curls, in its order: from the little finger to the index.
+    static let fingerNames = ["Pinky", "Ring", "Middle", "Index"]
+
+    /// Whether each finger turns on its own bone, or the hand is one piece.
+    static let fingered = environment["LILLOOP_SOCCER_FINGERS"] != "old"
+
+    /// How far a finger turns at its knuckle toward the palm for the rig's
+    /// curl. It hangs as it was made where the rig's hand hangs loose
+    /// (0.3). A finger is one stiff piece: it closes less far than the
+    /// rig's own, since past 0.9 its end would fold back along the wrist,
+    /// and opens further, to lie nearly straight for a wave.
+    static func fingerTurn(_ curl: Float) -> Float {
+        let from = curl - 0.3
+        return from * (from < 0 ? 2.5 : 0.7)
+    }
+
+    /// Where the model's knuckles are in its hand's own axes
+    /// (MixamoBinding.hand), one for each of `fingerNames`: the near hand's
+    /// and the far one's. Nil where the hands stay one piece.
+    static let knuckles: (near: [V], far: [V])? = shared.flatMap { model in
+        guard fingered else { return nil }
+        var sides = [[V]]()
+        for side in ["Right", "Left"] {
+            guard let wrist = MixamoBinding.at(model, side + "Hand"), let knuckle = MixamoBinding.at(model, side + "HandMiddle1"),
+                let hand = MixamoBinding.hand(model, side, wrist: wrist, knuckle: knuckle)
+            else { return nil }
+            let roots = fingerNames.compactMap { MixamoBinding.at(model, side + "Hand" + $0 + "1") }
+            guard roots.count == fingerNames.count else { return nil }
+            sides.append(roots.map { hand.frame.transpose * ($0 - wrist) })
+        }
+        return (sides[0], sides[1])
     }
 
     /// Where each of our bones is on the model. The trunk leans so that the
@@ -152,8 +201,16 @@ enum SoccerModel {
             let thigh: Bone = near ? .thighL : .thighR, calf: Bone = near ? .calfL : .calfR
             place[arm] = .segment(shoulder, elbow, made: made(arm))
             place[elbowBone] = .segment(elbow, wrist, made: made(elbowBone))
-            place[near ? .handL : .handR] = MixamoBinding.hand(model, side, wrist: wrist, knuckle: knuckle)
-                ?? .segment(wrist, knuckle, made: nil)
+            let palm = MixamoBinding.hand(model, side, wrist: wrist, knuckle: knuckle) ?? .segment(wrist, knuckle, made: nil)
+            place[near ? .handL : .handR] = palm
+            if knuckles != nil {
+                // Each finger about its own knuckle, in the hand's axes: as
+                // the hand holds it until the rig turns it.
+                for (finger, bone) in zip(fingerNames, near ? SoccerCast.Part.fingersL : SoccerCast.Part.fingersR) {
+                    guard let root = at(side + "Hand" + finger + "1") else { return nil }
+                    place[bone] = BoneOnModel(anchor: root, frame: palm.frame)
+                }
+            }
             place[thigh] = .segment(hip, knee, made: made(thigh))
             place[calf] = .segment(knee, ankle, made: made(calf))
             // The model stands with its toes turned out; our boots point

@@ -364,6 +364,18 @@ enum TrickLabels {
             case "stare": "서글프게 바라보기"
             default: nil
             }
+        case .gamst:
+            switch name {
+            case "ask": "상동호수공원 길 묻기"
+            case "rattle": "스쿠터 위에서 덜덜 떨기"
+            case "thanks": "“예, 감사드리고” 인사하기"
+            case "askYou": "길 물어보기"
+            case "dismount": "스쿠터에서 내려 몸 풀기"
+            case "shotgun": "샷건 치기"
+            case "peach": "황도 통째로 먹기"
+            case "crash": "스쿠터에서 넘어지기"
+            default: nil
+            }
         }
     }
 }

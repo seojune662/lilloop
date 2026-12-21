@@ -6,6 +6,8 @@ import Testing
 
 @Suite struct DesktopActorTests {
     private static let cast = DesktopActor.allCases.filter { $0 != .original }
+    /// A rider on a scooter does not leap and pull himself up (startParkour).
+    private static let climbers = cast.filter { !$0.onWheels }
 
     @Test func oldDesktopPreferencesKeepTheirIdentityAndPlacement() throws {
         let json = """
@@ -117,7 +119,7 @@ import Testing
         }
     }
 
-    @Test(arguments: cast)
+    @Test(arguments: climbers)
     func leapConnectsToTheActualCornerAndFeetFinishOnTop(_ actor: DesktopActor) throws {
         let yard = Playground(visible: CGRect(x: 0, y: 0, width: 900, height: 550), height: 100)
         let wall = CGRect(x: 350, y: 6, width: 160, height: 125)

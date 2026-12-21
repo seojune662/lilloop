@@ -5,6 +5,8 @@ package enum DesktopActor: String, Codable, CaseIterable, Identifiable, Sendable
     case tabby, tuxedo, siamese, corgi, fox, rabbit, panda, raccoon
     case football, soccer, silk, jet, astronaut, robot, knight, ninja, firefighter
     case penguin, chick, mallard, owl, parrot, puffin
+    /// 감스트 on his electric scooter (Artwork/Cast/Gamst.swift): a local build only for now.
+    case gamst
 
     package var id: Self { self }
     package var title: String {
@@ -33,6 +35,7 @@ package enum DesktopActor: String, Codable, CaseIterable, Identifiable, Sendable
         case .owl: "부엉이"
         case .parrot: "앵무새"
         case .puffin: "퍼핀"
+        case .gamst: "감스트"
         }
     }
 }
@@ -41,11 +44,11 @@ package extension DesktopActor {
     var isCat: Bool { self == .tabby || self == .tuxedo || self == .siamese }
 
     var playsBall: Bool { self == .football || self == .soccer }
-    var modeled: Bool { self == .soccer || self == .silk || self == .jet }
+    var modeled: Bool { self == .soccer || self == .silk || self == .jet || self == .gamst }
 
     var wearsGear: Bool {
         switch self {
-        case .football, .soccer, .silk, .jet, .astronaut, .robot, .knight, .ninja, .firefighter: true
+        case .football, .soccer, .silk, .jet, .astronaut, .robot, .knight, .ninja, .firefighter, .gamst: true
         default: false
         }
     }
@@ -56,4 +59,16 @@ package extension DesktopActor {
         default: false
         }
     }
+
+    /// Rides about seated, hands on the grips (감스트 on his scooter): it
+    /// rolls, brakes before it turns round and hops a little, but grips,
+    /// climbs, vaults, sits on ledges, rides poles and throws nothing.
+    var onWheels: Bool { self == .gamst }
+
+    /// Made for a local build only (감스트): not in the store's catalogue or
+    /// the server's, and kept out of any save a release has to read, since
+    /// an installed release cannot open a save naming one it does not have.
+    var localOnly: Bool { self == .gamst }
+    /// Everyone a release has.
+    static var released: [DesktopActor] { allCases.filter { !$0.localOnly } }
 }

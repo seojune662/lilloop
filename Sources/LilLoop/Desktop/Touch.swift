@@ -61,6 +61,8 @@ extension Director {
             parkour = nil
             landing = nil; resting = nil; flight = nil; landingSound = false
             if options.sounds { voice.up(options.character) }
+            // 감스트 stops whatever he was saying (GamstVoice).
+            if options.character == .gamst { lines.hush(at: now) }
         }
         let dt = max(0.008,now-hand.moved)
         let vx = (pointer.x-hand.pointer.x)/dt

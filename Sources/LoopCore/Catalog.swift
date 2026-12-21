@@ -96,6 +96,8 @@ package extension DesktopActor {
             return [A("어깨 두드리기", "hand.tap", .pat), A("기습하기", "bolt", .nudge), A("부르기", "hand.wave", .call)]
         case .firefighter:
             return [A("헬멧 두드리기", "hand.tap", .pat), A("응원하기", "hands.clap", .cheer), A("부르기", "hand.wave", .call)]
+        case .gamst:
+            return [A("헬멧 두드리기", "hand.tap", .pat), A("빵빵 응원하기", "hands.clap", .cheer), A("길 물어보기", "map", .call)]
         }
     }
 }

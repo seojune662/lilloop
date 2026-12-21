@@ -59,6 +59,15 @@ import LoopArt
             case .pull: return "스크롤 막대를 잡아당기는 중"
             }
         }
+        if body.actor.onWheels {
+            // On his scooter: riding, hopping and rolling off edges.
+            switch body.intent {
+            case .jump: return "스쿠터로 \(destination) 위에 폴짝"
+            case .trot: return body.targetSeat == nil ? "스쿠터 타고 달리는 중" : "\(destination) 쪽으로 스쿠터 타고 가는 중"
+            case .descend: return "스쿠터 타고 \(destination) 쪽으로 내려가는 중"
+            default: return "스쿠터에 앉아 덜덜거리는 중"
+            }
+        }
         switch body.intent {
         case .climb: return "모서리를 짚고 올라가는 중"
         case .vault: return "낮은 장애물을 뛰어넘는 중"
@@ -208,12 +217,24 @@ extension Director {
             free.body.lure = nil
         }
         if time > free.last {
-            if !panel.isAiming { free.body.advance(by: min(0.083, time - free.last)) }
+            if !panel.isAiming { free.body.advance(by: min(PlaySimulation.frameLimit, time - free.last)) }
             free.last = time
         }
+        #if DEBUG
+        if options.character == .gamst {
+            if LocalCast.Demo.shared.perchDue(free.body, at: time) {
+                perchForDemo(in: yard, at: time)
+                return
+            }
+            LocalCast.Demo.shared.step(&free.body, at: time)
+        }
+        #endif
         // Also when the switch has just gone off: what it holds is let go.
         free.prank.apply(options.meddles ? free.body.tug : nil, for: self)
         let sample = free.body.sample
+        if options.character == .gamst {
+            lines.listen(free.body, at: time, sounds: options.sounds, rude: model.prefs.cheeky || LocalCast.swears)
+        }
         var state = FreePlay.frame(sample, stage: model.stage, page: true)
         state.aim = aimLine(for: free, at: time, height: sample.height)
         foot = free.body.foot
@@ -230,7 +251,52 @@ extension Director {
             free.reported = time
         }
         panel.present(state, in: yard, scale: scale)
+        #if DEBUG
+        if options.character == .gamst {
+            LocalCast.Recorder.shared.note(
+                panel.miniature, motion: state.live, supported: free.body.support != nil, foot: foot,
+                panel: panel.frame, at: time)
+            LocalCast.Recorder.shared.watch(
+                free.body, act: state.live?.act?.name, facesRight: sample.motion.facesRight, height: yard.height)
+        }
+        #endif
     }
+
+    #if DEBUG
+    /// LILLOOP_GAMST_DEMO's "perch": he is put on top of the highest window
+    /// wide enough to ride on that has a drop at an end, at its middle, as a
+    /// drop there would leave him, and free play does the rest (as
+    /// GamstEdgeTests does headless).
+    func perchForDemo(in yard: Playground, at time: Double) {
+        let side = Playground(visible: yard.visible, height: yard.height, view: .wall)
+        let world = terrain(in: side, force: true)
+        var best: Perch?, onLedge = false
+        let ledge = LocalCast.Ledge.frame
+        for map in world.maps where map.window.width > yard.height * 4 {
+            let room = yard.height
+            guard map.window.minX > side.visible.minX + room || map.window.maxX < side.visible.maxX - room else { continue }
+            let above = CGPoint(x: map.window.midX, y: map.window.maxY + 2)
+            guard let seat = world.below(above), abs(seat.foot.y - map.window.maxY) < 4 else { continue }
+            // LILLOOP_GAMST_LEDGE's window before any other.
+            if let ledge, abs(ledge.minX - map.window.minX) < 3, abs(ledge.maxY - map.window.maxY) < 3 {
+                best = seat; onLedge = true
+                break
+            }
+            if seat.foot.y > (best?.foot.y ?? -.infinity) { best = seat }
+        }
+        guard let seat = best else {
+            LocalCast.Recorder.shared.mark("perch: no window to put him on")
+            return
+        }
+        resetPlay()
+        journey = nil; flight = nil; settling = nil; pendingDrop = nil; parkour = nil; resting = nil
+        foot = seat.foot
+        landing = seat
+        nextAction = time
+        LocalCast.Recorder.shared.mark(String(format: "perch on a window top at %.0f %.0f (floor %.0f, height %.0f)%@",
+            seat.foot.x, seat.foot.y, side.limits.minY, yard.height, onLedge ? " — the test ledge" : ""))
+    }
+    #endif
 }
 
 extension Director {

@@ -27,6 +27,9 @@ package struct LiveSample: Equatable, Sendable {
 /// rate, and recognition cadence. All memory is local to one play session.
 package struct PlaySimulation: Sendable {
     package static let step: Double = 1.0 / 120
+    /// The most one frame on screen moves play on (FreePlay): a frame held
+    /// up for longer leaves play that much behind the clock.
+    package static let frameLimit: Double = 0.083
     package private(set) var world: Playfield
     package private(set) var foot: CGPoint
     package private(set) var velocity: CGPoint = .zero
@@ -434,6 +437,27 @@ package struct PlaySimulation: Sendable {
             velocity.x = 0
             nextChoice = max(nextChoice, time + 1.05)
         }
+        if ability.wheels, force > GamstCues.crashImpact { crash(after: force, on: edge) }
+    }
+
+    /// On a scooter, a hard landing now and then throws him over the
+    /// handlebar ("crash", Antics/Gamst.swift): not twice within a minute or
+    /// so, counting a crash he was asked for or did of his own (Interest.start),
+    /// and only where he lands with room ahead for all of it and behind
+    /// for the scooter (its `reach`), so never over the end of a window or
+    /// off the side of the screen.
+    private mutating func crash(after force: CGFloat, on edge: Foothold) {
+        guard interest.playful, time >= interest.crashFree,
+            let turn = repertoire.antics.first(where: { $0.name == "crash" }),
+            turn.placement(at: foot.x, facing: motor.face, on: edge, height: h) == .here,
+            mind.next() < GamstCues.crashChance,
+            let seconds = interest.begin("crash", from: foot, on: edge, facing: motor.face, time: time)
+        else { return }
+        let rest = GamstCues.crashRest
+        interest.crashFree = time + seconds + rest.lowerBound + (rest.upperBound - rest.lowerBound) * Double(mind.next())
+        velocity.x = 0
+        aim = nil; chosenAt = time; intent = .investigate
+        nextChoice = time + seconds
     }
 
     private mutating func choose(on base: Foothold) {
@@ -530,7 +554,8 @@ package struct PlaySimulation: Sendable {
             let delta = plan.launchX - foot.x, distance = abs(delta)
             let sign: CGFloat = delta > 0 ? 1 : -1
             let aligned = cos(motor.pose.heading) * motor.face
-            let pace = plan.pace * h * (tired ? 0.73 : 1)
+            // A scooter keeps its speed however tired the rider is.
+            let pace = plan.pace * h * (tired && !ability.wheels ? 0.73 : 1)
             let running = plan.runningJump && velocity.x * plan.side > 0.69 * h && sign == plan.side
             if running && distance < 0.128 * abs(velocity.x) {
                 // Compress over the last planted stride while preserving
@@ -543,9 +568,15 @@ package struct PlaySimulation: Sendable {
                     return 0
                 }
             } else if distance > 0.065 * h && loading == 0 {
-                motor.face = sign
-                if aligned > 0.26 {
-                    let brake = plan.runningJump && sign == plan.side ? pace : sqrt(2 * 9.3 * h * distance)
+                // On wheels the turn waits: it brakes to a stop, turns
+                // round and sets off, rather than run on backwards.
+                let reversing = ability.wheels && velocity.x * sign < 0 && abs(velocity.x) > 0.12 * h
+                if !reversing { motor.face = sign }
+                if reversing {
+                    desired = 0
+                } else if aligned > 0.26 {
+                    let stopping: CGFloat = ability.wheels ? 4.6 : 9.3
+                    let brake = plan.runningJump && sign == plan.side ? pace : sqrt(2 * stopping * h * distance)
                     desired = min(brake, pace) * sign
                 }
                 if abs(velocity.x) > 0.16 * h { lastMoved = time }
@@ -569,7 +600,9 @@ package struct PlaySimulation: Sendable {
             }
         }
         let decel = desired == 0 || desired * velocity.x <= 0 || abs(desired) < abs(velocity.x)
-        velocity.x = approach(velocity.x, desired, by: (decel ? 12.8 : 6.5) * h * dt)
+        // A scooter gathers speed and sheds it more slowly than legs.
+        let rate: CGFloat = ability.wheels ? (decel ? 5.4 : 2.5) : (decel ? 12.8 : 6.5)
+        velocity.x = approach(velocity.x, desired, by: rate * h * dt)
         let old = foot.x
         let next = base.nearest(old + velocity.x * dt)
         if (next == base.low && velocity.x < 0) || (next == base.high && velocity.x > 0) {
@@ -588,7 +621,7 @@ package struct PlaySimulation: Sendable {
             if let side = impact.edge.side(impact.sign) {
                 let endX = impact.edge.nearest(side + impact.sign * 0.34 * h)
                 let high = impact.edge.y - foot.y
-                let grip = high > h * min(0.84, ability.jump - 0.2)
+                let grip = !ability.wheels && high > h * min(0.84, ability.jump - 0.2)
                 aim = Aim(
                     edge: impact.edge, end: impact.edge.point(endX), launchX: foot.x, lip: grip ? side : nil,
                     side: impact.sign, lift: min(ability.jump * h, high + (grip ? -0.53 : 0.18) * h), pace: ability.run,
@@ -805,7 +838,7 @@ package struct PlaySimulation: Sendable {
             !clears(hit.edge.y - foot.y)
         {
             foot.x = hit.x
-            if let face = hit.edge.side(hit.sign), hit.edge.y - foot.y > 0.24 * h, velocity.y > -3.5 * h {
+            if !ability.wheels, let face = hit.edge.side(hit.sign), hit.edge.y - foot.y > 0.24 * h, velocity.y > -3.5 * h {
                 let end = hit.edge.point(face + hit.sign * 0.34 * h)
                 beginClimb(
                     Aim(
@@ -940,7 +973,7 @@ extension PlaySimulation {
         case .turn(let name):
             guard let turn = repertoire.antics.first(where: { $0.name == name }),
                 !turn.cheeky || (isCheeky && (actor != .original || stage.isAdult)) else { return false }
-        case .toss, .bank: break
+        case .toss, .bank: guard !actor.onWheels else { return false }
         }
         if ride != nil || swing != nil || flight != nil { detach() }
         if support != nil { aim = nil; loading = 0 }
@@ -954,7 +987,7 @@ extension PlaySimulation {
 
     /// An aiming gesture only starts on a planted foot, without a live
     /// projectile or a queued action competing for the next step.
-    package var canAim: Bool { support != nil && !occupied && !attached }
+    package var canAim: Bool { !actor.onWheels && support != nil && !occupied && !attached }
 
     /// A dotted path is a short simulation, including the first rebound.
     /// Moving the pointer never consumes randomness or changes the world.
@@ -1017,7 +1050,7 @@ extension PlaySimulation {
     }
 
     private mutating func spontaneous(on base: Foothold) -> Bool {
-        guard isPlayful, isCurious, !keen, !occupied, time >= nextTrick, !tired, energy > 0.39,
+        guard !actor.onWheels, isPlayful, isCurious, !keen, !occupied, time >= nextTrick, !tired, energy > 0.39,
             interest.turn == nil, interest.current == nil, base.width > h * 0.58
         else { return false }
         let pick = mind.next()
@@ -1236,6 +1269,22 @@ extension PlaySimulation {
             let y = goal.y - foot.y < ability.jump * h * 0.92 && goal.y >= foot.y ? foot.y : goal.y
             approachObject(CGPoint(x: goal.x, y: y), on: base)
             return nil
+        }
+        if case .turn(let name) = order.action, let turn = repertoire.antics.first(where: { $0.name == name }),
+            turn.reach != nil
+        {
+            // Drawn further one way than the other (감스트 over his
+            // handlebar): done only with that much clear ahead and behind,
+            // here or a little way along; not on a foothold too short for it.
+            switch turn.placement(at: foot.x, facing: motor.face, on: base, height: h) {
+            case .here: break
+            case .go(let x):
+                approachObject(base.point(x), on: base)
+                return nil
+            case .nowhere:
+                request = nil
+                return nil
+            }
         }
         let travel = stopForPlay(dt, on: base)
         guard abs(velocity.x) < 0.08 * h else { return travel }

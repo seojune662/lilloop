@@ -29,7 +29,7 @@ enum CastFigure {
     private static let environment = ProcessInfo.processInfo.environment
 
     /// The members that have a whole model to wear.
-    static let cast: [DesktopActor] = [.astronaut, .robot, .knight, .ninja, .firefighter, .jet, .silk, .original]
+    static let cast: [DesktopActor] = [.astronaut, .robot, .knight, .ninja, .firefighter, .jet, .silk, .original, .gamst]
 
     /// The file for a member, unless it is switched off.
     static func file(_ actor: DesktopActor) -> URL? {
@@ -182,6 +182,7 @@ enum CastFigure {
     /// model has the rig's own arms.
     static let ownArms: [DesktopActor: Set<String>] = [
         .astronaut: [], .knight: ["doze"], .ninja: ["backflip"], .firefighter: [], .jet: ["repair"], .silk: [],
+        .gamst: [],
     ]
 
     /// Our bone for each joint of its skin. Its right is the side seen when

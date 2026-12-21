@@ -11,6 +11,8 @@ final class Director {
     let model: Model
     let panel = CompanionPanel()
     let voice = Chirp()
+    /// 감스트's recorded lines (GamstVoice).
+    let lines = GamstVoice.app()
     let windows = WindowStack()
     /// The pointer, or the caret while typing. Free play goes towards it.
     let interest = Interest()
@@ -184,6 +186,7 @@ final class Director {
         panel.photo = top ? nil : model.photos.desktop(model.stage)
         panel.permitsDrag = options.draggable
         if !options.sounds { voice.stop() }
+        if !options.sounds || options.character != .gamst { lines.stop() }
         previewStart = nil
         let screens = NSScreen.screens
         let display = screens.first { $0.loopDisplayID == model.prefs.displayID } ?? screens.first
@@ -193,7 +196,7 @@ final class Director {
             panel.clearPortrait()
             endPitch()  // the teammates go with the character (PitchPlay.swift)
             field = nil; journey = nil; grip = nil; settling = nil; landing = nil; pendingDrop = nil
-            voice.stop()
+            voice.stop(); lines.stop()
             clearPhysics(); stopPlatforms?()
             return
         }
@@ -399,6 +402,7 @@ final class Director {
         }
         let t = path.fraction(time)
         foot = yard.clamp(path.point(time))
+        if options.character == .gamst { lines.ride(moving: t < 1, at: time, sounds: options.sounds) }
         if t < 1 {
             var state = walking(
                 stage: model.stage, foot: foot, height: yard.height, right: headingRight, distance: t * path.length,
@@ -429,6 +433,8 @@ final class Director {
 
     func draw(at time: TimeInterval) -> Double? {
         guard var yard = field, !frozen, model.setup == nil, model.prefs.showCompanion else { return nil }
+        // 감스트: a turn's line goes on only while free play shows the turn (GamstVoice.settle).
+        defer { if options.character == .gamst { lines.settle(at: time) } }
         if let course {
             if model.game.timer?.running != true, let state = course.frame(at: time, stage: model.stage) {
                 panel.photo = nil

@@ -6,7 +6,7 @@ import LoopCore
 
 @Suite(.serialized) struct PlayPropRenderTests {
     @Test func heelStrikeAndToeOffUseTheActualOutsole() throws {
-        for actor in DesktopActor.allCases where actor.wearsGear || actor == .original {
+        for actor in DesktopActor.allCases where (actor.wearsGear || actor == .original) && actor.hasItsFiles {
             let stage: Stage = actor == .original ? .toddler : .adult
             let body = try #require(Kinetic.shared.load(actor, stage: stage, look: .first, kit: SportsKit()))
             for speed: CGFloat in [0.65, 2.8] {

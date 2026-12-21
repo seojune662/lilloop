@@ -50,7 +50,7 @@ struct StorePage: View {
                                 Text(shelf.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             }
                             LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
-                                ForEach(DesktopActor.allCases.filter { $0.shelf == shelf }) { choice in
+                                ForEach(LocalCast.shown.filter { $0.shelf == shelf }) { choice in
                                     Button {
                                         actor = choice
                                         proxy.scrollTo("showcase", anchor: .top)

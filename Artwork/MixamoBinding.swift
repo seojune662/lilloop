@@ -69,6 +69,48 @@ enum MixamoBinding {
         return out
     }
 
+    /// A hand's joints hold only what is on their own arm. Tripo's weights
+    /// can leave a patch of something the hand was made near (the soccer
+    /// player's far thigh) following a finger a little: on our rig it
+    /// bulged where the arm hung and was drawn out of the shorts in a flap
+    /// when the arm went up. A point that mostly follows something other
+    /// than that arm lets go of its hand.
+    static func ownHands(_ model: RiggedModel) -> RiggedModel {
+        var out = model
+        // For each joint of the skin, which arm it is of below the
+        // shoulder (0 or 1), and whether it is of the hand.
+        let parts: [(arm: Int, hand: Bool)?] = model.names.map { name in
+            let full = name.replacingOccurrences(of: "mixamorig:", with: "")
+            for (index, side) in ["Right", "Left"].enumerated() where full.hasPrefix(side) {
+                let part = full.dropFirst(side.count)
+                if part == "Arm" || part == "ForeArm" || part.hasPrefix("Hand") { return (index, part.hasPrefix("Hand")) }
+            }
+            return nil
+        }
+        for i in model.positions.indices {
+            let joints = model.joints[i]
+            var weights = model.weights[i]
+            var total: Float = 0, onArm: [Float] = [0, 0], onHand: [Float] = [0, 0]
+            for k in 0..<4 where weights[k] > 0 {
+                total += weights[k]
+                guard joints[k] < parts.count, let part = parts[joints[k]] else { continue }
+                onArm[part.arm] += weights[k]
+                if part.hand { onHand[part.arm] += weights[k] }
+            }
+            var kept = total
+            for arm in 0..<2 where onHand[arm] > 0 && onArm[arm] < 0.5 * total {
+                for k in 0..<4 where weights[k] > 0 {
+                    guard joints[k] < parts.count, let part = parts[joints[k]], part.arm == arm, part.hand else { continue }
+                    kept -= weights[k]
+                    weights[k] = 0
+                }
+            }
+            guard kept < total, kept > 0 else { continue }
+            out.weights[i] = weights * (total / kept)
+        }
+        return out
+    }
+
     /// The hands as they hang at rest, not as Tripo laid them out: each
     /// finger bent a little at every joint toward the palm, the thumb in a
     /// little toward the index. Only for hands whose fingers move with the

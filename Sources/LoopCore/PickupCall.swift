@@ -41,6 +41,7 @@ package enum PickupCall {
         case .owl: s.add(hoot(390, 0.2), at: 0); s.add(hoot(372, 0.1), at: 0.3); s.add(hoot(360, 0.22), at: 0.43)
         case .parrot: s.add(hello)
         case .puffin: s.add(growl)
+        case .gamst: honk(&s)
         }
         return s.master(trim: trim)
     }
@@ -127,6 +128,19 @@ package enum PickupCall {
         for (at, pitch, length) in [(0.0, Line(1047), 0.075), (0.095, Line(784), 0.075), (0.19, Line((0, 1500), (0.12, 1620)), 0.12)] {
             let level = Line((0, 0), (0.004, 1), (length - 0.006, 1), (length, 0))
             s.add(Tone(length: length, pitch: pitch, level: level, harmonics: square).render(rate: Double(rate)), at: at)
+        }
+    }
+
+    /// "빵빵": the little electric horn of 감스트's scooter, twice, two
+    /// buzzy tones together. Not his voice: his own recorded lines play
+    /// while he rides (the app's GamstVoice).
+    private static func honk(_ s: inout Score) {
+        let buzz: [Double] = [1, 0.5, 1.0 / 3, 0.25, 1.0 / 5, 1.0 / 6, 1.0 / 7]
+        for at in [0.0, 0.2] {
+            let length = 0.13
+            let level = Line((0, 0), (0.006, 1), (length - 0.012, 0.9), (length, 0))
+            s.add(Tone(length: length, pitch: Line(415), level: level, harmonics: buzz).render(rate: Double(rate)), at: at, gain: 0.6)
+            s.add(Tone(length: length, pitch: Line(523), level: level, harmonics: buzz).render(rate: Double(rate)), at: at, gain: 0.45)
         }
     }
 

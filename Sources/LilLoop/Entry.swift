@@ -71,7 +71,8 @@ struct Entry {
                 print("Missing playground photo, obstacle or landscape")
                 exit(1)
             }
-            for actor in DesktopActor.allCases where actor != .original {
+            // A release has only the released characters (DesktopActor.localOnly: none of 감스트's files).
+            for actor in DesktopActor.released where actor != .original {
                 guard Studio.shared.draw(.init(.adult, .wall, .climb, tick: 7), actor: actor, pixels: 144) != nil
                 else {
                     print("Missing playground pose", actor)
@@ -79,7 +80,7 @@ struct Entry {
                 }
             }
             var rigs=0
-            for actor in DesktopActor.allCases {
+            for actor in DesktopActor.released {
                 let stages:[Stage]=actor == .original ? Stage.allCases:[.adult]
                 for stage in stages {
                     let looks:[Look]=actor == .original ? Look.allCases:[.first]
@@ -96,7 +97,7 @@ struct Entry {
                 }
             }
             print("Verified",rigs,"Metal rigs from the installed bundle")
-            print("Verified", DesktopActor.allCases.count, "characters and", Course.allCases.count, "courses")
+            print("Verified", DesktopActor.released.count, "characters and", Course.allCases.count, "courses")
             print("Verified", frames.count, "frame references per look,", Look.allCases.count, "looks")
             return
         }
@@ -148,17 +149,24 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let now = Date()
         // Off unless the build was made to sell. A sandbox run of a
         // development build keeps its own save, so the real one is untouched.
+        // A local character (LocalCast) has a save of its own and no store.
         let site =
-            diagnostic
+            diagnostic || LocalCast.enabled
             ? nil
             : StoreSite.resolve(
                 salesFlag: Bundle.main.object(forInfoDictionaryKey: "LLStoreSales") as? Bool == true,
                 variables: ProcessInfo.processInfo.environment)
-        let place = site.map { LocalStore(directory: $0.saveDirectory(beside: LocalStore.live.directory)) } ?? .live
+        let place =
+            LocalCast.enabled
+            ? LocalCast.store(beside: .live)
+            : site.map { LocalStore(directory: $0.saveDirectory(beside: LocalStore.live.directory)) } ?? .live
         let store: LocalStore? = diagnostic ? nil : place
         do {
             let existing = store.map { FileManager.default.fileExists(atPath: $0.file.path) } ?? false
-            let game = try store?.load(now: now) ?? Game(now: now)
+            var game = try store?.load(now: now) ?? Game(now: now)
+            if LocalCast.enabled && store != nil {
+                LocalCast.seat(&game, first: !game.owns(.gamst))
+            }
             let mode: SetupMode? =
                 game.isSetUp ? nil : (existing && game.hasPlayHistory ? .previousVersion : .firstMeeting)
             model = Model(
@@ -180,6 +188,9 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
         model.till.open = { NSWorkspace.shared.open($0) }
         director = Director(model: model)
+        #if DEBUG
+        LocalCast.Demo.quitLater()
+        #endif
         director.windows.enabled = !diagnostic
         monitor = ActivityObserver(model: model)
         if diagnostic {
