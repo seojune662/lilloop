@@ -3,15 +3,21 @@ import LoopCore
 
 /// Buying, from the app's side: opens checkouts, remembers which are still
 /// open, and asks the server what came of them. It grants nothing itself;
-/// what it returns is the server's word, for the game to take.
+/// what it returns is the server's word, for the game to take. Codes are
+/// used the same way, and what they bring is fetched to `shelf`.
 package actor Purchases {
     package nonisolated let site: StoreSite
+    package nonisolated let shelf: CharacterShelf
     private let client: StoreClient
     private let file: PurchaseFile
     private var front: (storefront: Storefront, read: Date)?
+    /// How many codes worked here. An answer asked for before the last of
+    /// them does not know what it brought.
+    private var redeemed = 0
 
-    package init(site: StoreSite, directory: URL, transport: any StoreTransport = NetworkTransport()) {
+    package init(site: StoreSite, directory: URL, transport: (any StoreTransport)? = nil) {
         self.site = site
+        shelf = CharacterShelf(directory: directory)
         client = StoreClient(site: site, transport: transport)
         file = PurchaseFile(directory: directory, environment: site.environment)
     }
@@ -26,6 +32,9 @@ package actor Purchases {
         package let waiting: Bool
         /// It was opened recently enough to look again in a few seconds.
         package let watching: Bool
+        /// Every character received with a code that was not taken back, or
+        /// nil when the server did not say.
+        package var characters: [Gift]?
     }
 
     /// What is on sale. Closed while the server says so, and while it
@@ -43,22 +52,23 @@ package actor Purchases {
     /// Sales were refused: ask again before showing a price.
     package func forgetStorefront() { front = nil }
 
-    /// Opens a checkout for the order. The secret is on disk before it is
-    /// used: an order paid for by a secret that was then lost could never
-    /// be claimed.
-    package func begin(_ order: Order, now: Date = Date()) async throws(StoreError) -> Checkout {
+    /// This copy's secret, made when it is first needed. It is on disk
+    /// before it is used: what was paid for or received by a secret that was
+    /// then lost could never be claimed.
+    private func secret() throws(StoreError) -> InstallSecret {
         var record = try file.load()
-        let secret: InstallSecret
-        if let kept = record.key {
-            secret = kept
-        } else {
-            secret = .make()
-            record.secret = secret.value
-            try file.save(record)
-        }
-        let checkout = try await client.checkout(order, secret: secret)
+        if let kept = record.key { return kept }
+        let made = InstallSecret.make()
+        record.secret = made.value
+        try file.save(record)
+        return made
+    }
+
+    /// Opens a checkout for the order.
+    package func begin(_ order: Order, now: Date = Date()) async throws(StoreError) -> Checkout {
+        let checkout = try await client.checkout(order, secret: try secret())
         // Something else may have been written while the server answered.
-        record = try file.load()
+        var record = try file.load()
         if !record.pending.contains(where: { $0.transaction == checkout.transaction }) {
             record.pending.append(.init(transaction: checkout.transaction, opened: now))
         }
@@ -77,6 +87,7 @@ package actor Purchases {
             RefreshPolicy.asks(
                 on: occasion, hasSecret: true, opened: before.pending.map(\.opened), checked: before.checked, now: now)
         else { return nil }
+        let codes = redeemed
         let answer = try await client.entitlements(secret: secret)
         var record = try file.load()
         let ended = Dictionary(
@@ -94,7 +105,26 @@ package actor Purchases {
         let opened = record.pending.map(\.opened)
         return Standing(
             actors: answer.actors, settled: settled, waiting: !opened.isEmpty,
-            watching: RefreshPolicy.watching(opened, now: now))
+            watching: RefreshPolicy.watching(opened, now: now),
+            characters: codes == redeemed ? answer.characters : nil)
+    }
+
+    /// Uses a code on this copy, and says which character it brings. It is
+    /// this copy's from then on; its files are still to be fetched.
+    package func redeem(_ code: String) async throws(StoreError) -> Gift {
+        let gift = try await client.redeem(code, secret: try secret())
+        redeemed += 1
+        return gift
+    }
+
+    /// Fetches what is missing of a received character and keeps it here.
+    package func fetch(
+        _ gift: Gift, progress: @Sendable (Double) -> Void = { _ in }
+    ) async throws(StoreError) -> CharacterShelf.Item {
+        let client = client
+        return try await shelf.take(gift, progress: progress) { (file, index) async throws(StoreError) in
+            try await client.piece(index, of: file)
+        }
     }
 
     /// Without asking anyone: whether a checkout opened here is unsettled,

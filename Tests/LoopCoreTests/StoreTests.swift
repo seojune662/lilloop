@@ -61,6 +61,38 @@ import Testing
         #expect(game.preferences.desktop.character == .robot)
     }
 
+    /// 사용자 결정(2026-12-22): 감스트는 앱에 무료로 들어 있고, 코드 GAMST를 입력해야 나타난다.
+    @Test func hisCodeIsWhatBringsGamst() {
+        for typed in ["GAMST", "gamst", " Gamst\n", "G-A-M-S-T", "gam st", "GAM\u{2014}ST", "ＧＡＭＳＴ", "g.a.m.s.t"] {
+            #expect(DesktopActor(code: typed) == .gamst, "\(typed)")
+        }
+        for typed in ["", " ", "-", "GAMS", "GAMSTT", "감스트", "TABBY", "tabby", "original", "GAMST2026", "GÄMST"] {
+            #expect(DesktopActor(code: typed) == nil, "\(typed)")
+        }
+        #expect(DesktopActor.allCases.filter { $0.code != nil } == [.gamst])
+        #expect(DesktopActor.offered == DesktopActor.allCases.filter { $0 != .gamst })
+        #expect(!DesktopActor.starters.contains(.gamst) && DesktopActor.gamst.price == nil)
+    }
+
+    @Test func theStoreShowsHimOnceThePlayerHasHim() throws {
+        var game = Game(now: day0)
+        game.begin(name: "서준", with: .tabby, look: .first, at: day0, firstLaunch: true)
+        #expect(game.shown == DesktopActor.offered && !game.use(.gamst))
+        // For nothing also where a store charges for the others, which has
+        // no price for him and does not count him among what it sells.
+        #expect(!game.acquire(.robot, in: .closed) && !game.acquire(.gamst, in: .closed) && game.acquire(.gamst))
+        #expect(game.shown == DesktopActor.allCases && game.owned == [.tabby, .gamst])
+        #expect(game.use(.gamst) && game.preferences.desktop.character == .gamst)
+        // He is there after a relaunch, a refund and a new beginning.
+        var back = try JSONDecoder().decode(Game.self, from: JSONEncoder().encode(game))
+        #expect(back == game && back.shown.contains(.gamst))
+        back.license([.fox])
+        back.license([])
+        #expect(back.preferences.desktop.character == .gamst)
+        back.begin(name: "서준", with: .original, look: .first, at: day0, firstLaunch: false)
+        #expect(back.owned == [.original, .tabby, .gamst])
+    }
+
     @Test func growingStopsAndContinuesFromTheSameAge() {
         var person = Companion(name: "서준", now: day0, pace: .daily, growing: false)
         let week = day0.addingTimeInterval(7 * 86_400)

@@ -616,6 +616,12 @@ struct SilkCast: CastMember {
         var basis = sk.turn(.pelvis)
         root = mix3(root, sk.point(.handL, V(0, -0.05, 0)), lifted)
         basis = Rotation(simd_slerp(simd_quatf(basis), simd_quatf(ry(0.3)), lifted))
+        // The sash is his own costume's. On a received character's model
+        // its ends come out for the two turns that are about them.
+        var out: Float = 1
+        if GuestFigure.on(.silk) != nil {
+            out = ["ribbon", "ribbonwink"].contains(m.act?.name) ? min(1, 3 * max(flourish, lifted)) : 0
+        }
         for (i, bone) in Part.ribbons.enumerated() {
             if i == 2 { root = sk.point(.pelvis, V(-0.025, 0.024, -0.075)); basis = sk.turn(.pelvis) }
             let stage = Float(i % 2), side: Float = i < 2 ? 1 : -1
@@ -630,7 +636,7 @@ struct SilkCast: CastMember {
                 let contact = -acos(min(1, max(-1, (root.y - 0.009) / arc)))
                 r = rz(contact - atan2(end.x, -end.y)) * r
             }
-            sk.put(bone, at: root, rot: r)
+            sk.put(bone, at: root, rot: r, scale: out)
             root += r * link
             basis = r
         }

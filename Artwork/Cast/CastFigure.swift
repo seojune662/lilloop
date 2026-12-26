@@ -56,27 +56,32 @@ enum CastFigure {
         var known: [DesktopActor: Whole?] = [:]
     }
     private static let store = Store()
+    private static let guests = GuestFigure.Shelf<Whole>()
 
     /// The member's whole model, or nil when it is drawn as made in code.
     static func whole(_ actor: DesktopActor) -> Whole? {
+        // A character received with a code, on this one's body (GuestFigure).
+        if let worn = GuestFigure.on(actor) { return guests.model(worn) { load(actor, from: $0, own: false) } }
         store.lock.lock()
         defer { store.lock.unlock() }
         if let known = store.known[actor] { return known }
-        let made = load(actor)
+        let made = file(actor).flatMap { load(actor, from: $0) }
         store.known[actor] = made
         return made
     }
 
     static func uses(_ actor: DesktopActor) -> Bool { whole(actor) != nil }
 
-    private static func load(_ actor: DesktopActor) -> Whole? {
-        guard let url = file(actor), let data = try? Data(contentsOf: url), var model = try? RiggedModel(glb: data),
+    /// `own`: the model made for this member, whose colours are known to be
+    /// its visor, its skin and its metal. On another all are one plain cloth.
+    private static func load(_ actor: DesktopActor, from url: URL, own: Bool = true) -> Whole? {
+        guard let data = try? Data(contentsOf: url), var model = try? RiggedModel(glb: data),
             let texture = model.texture, Fit(model) != nil
         else { return nil }
-        let albedo = Self.albedo(model, texture)
-        model = strip(model, actor, albedo)
+        if own { model = strip(model, actor, Self.albedo(model, texture)) }
         guard let fit = Fit(model), let page = scaled(texture, to: 1024) else { return nil }
-        let finish = finishes(model, actor, Self.albedo(model, texture))
+        let finish = own ? finishes(model, actor, Self.albedo(model, texture))
+            : Array(repeating: UV(Paint.Material.plain.rawValue, 0.2), count: model.positions.count)
         // Standing up, the sleeves go with the arms and the hands hang
         // loose (MixamoBinding); the baby's lie flat on the floor (`crawlHand`).
         if actor != .original { model = MixamoBinding.relaxed(MixamoBinding.shouldered(model)) }

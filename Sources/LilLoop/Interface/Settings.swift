@@ -14,6 +14,7 @@ struct SheetRouter: View {
         case .talk: TalkSheet()
         case .growth: GrowthSheet()
         case let .family(event): FamilySheet(event: event)
+        case .code: CodeSheet()
         }
     }
 }
@@ -163,8 +164,8 @@ private struct DesktopPane: View {
             Section("캐릭터") {
                 line("화면에 표시", "끄면 캐릭터를 숨깁니다. 여기와 메뉴 막대의 ∞에서 다시 켭니다.", pref(\Preferences.showCompanion))
                 LabeledContent("캐릭터") {
-                    Picker("캐릭터", selection: Binding(get: { model.actor }, set: { model.use($0) })) {
-                        ForEach(model.owned) { actor in Text(model.title(of: actor)).tag(actor) }
+                    Picker("캐릭터", selection: Binding(get: { model.member }, set: { model.use($0) })) {
+                        ForEach(model.members) { Text($0.title).tag($0) }
                     }
                     .labelsHidden().fixedSize()
                     Button("스토어 열기") {
@@ -252,11 +253,20 @@ private struct DesktopPane: View {
                         Text(note).caption().fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                line("거친 장난 허용", "다 자란 캐릭터가 가끔 가운뎃손가락 같은 거친 동작을 합니다.", pref(\Preferences.cheeky))
+                line(
+                    "거친 장난 허용",
+                    model.member.talks
+                        ? "넘어졌다가 일어날 때 욕을 합니다."
+                        : "다 자란 캐릭터가 가끔 가운뎃손가락 같은 거친 동작을 합니다.", pref(\Preferences.cheeky))
             }
             Section {
                 line("드래그해서 옮기기", "끄면 캐릭터 위의 클릭이 뒤에 있는 앱으로 통과합니다.", space(\.draggable))
-                line("들고 놓을 때 소리", nil, space(\.sounds)).disabled(!model.space.draggable)
+                // 감스트 also talks where he cannot be picked up.
+                if model.member.talks {
+                    line("소리", "캐릭터가 하는 말과, 들고 놓을 때 나는 소리입니다.", space(\.sounds))
+                } else {
+                    line("들고 놓을 때 소리", nil, space(\.sounds)).disabled(!model.space.draggable)
+                }
                 line("창 위에 올라가기", "창의 윗변을 발판으로 씁니다.", space(\.snap))
                     .disabled(model.space.usesWholeFloor || !model.space.draggable)
                 if let action = model.onBoxes {

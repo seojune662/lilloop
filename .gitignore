@@ -5,3 +5,6 @@ dist/
 *.xcuserstate
 xcuserdata/
 node_modules/
+__pycache__/
+# What gamst-korea.glb was made from (Scripts/GamstModel). The app reads that one.
+Artwork/Media/Cast/gamst-shotgun.glb

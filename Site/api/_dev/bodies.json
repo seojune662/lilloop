@@ -1,0 +1,62 @@
+{
+  "families": {
+    "quadruped": {
+      "title": "네발 동물",
+      "height": [0.45, 0.95],
+      "joints": [
+        "mark.root", "mark.hip", "mark.shoulder", "mark.nose", "mark.backRear", "mark.backFront", "mark.spread",
+        "mark.ankles", "mark.toes", "mark.width", "mark.bottom", "mark.top", "neck", "head",
+        "armL", "armR", "elbowL", "elbowR", "wristL", "wristR", "handL", "handR",
+        "thighL", "thighR", "calfL", "calfR", "shinL", "shinR", "footL", "footR"
+      ],
+      "with": {
+        "tailEnd": [
+          "tail0", "tail1", "tail2", "tail3", "tail4", "tail5", "tail6", "tail7", "tail8", "tail9", "tail10", "tail11"
+        ]
+      }
+    },
+    "bird": {
+      "title": "새",
+      "height": [0.4, 1.05],
+      "joints": [
+        "mark.hip", "mark.shoulder", "mark.head", "mark.skull", "mark.bill", "mark.kneeL", "mark.kneeR",
+        "mark.ankleL", "mark.ankleR", "mark.toeL", "mark.toeR", "mark.legs", "mark.top", "mark.front", "mark.back",
+        "mark.width", "mark.bottom", "trunk", "neck", "head", "thighL", "thighR", "calfL", "calfR", "footL", "footR"
+      ],
+      "only": [
+        "trunk", "neck", "head", "pelvis", "thighL", "thighR", "calfL", "calfR", "footL", "footR",
+        "elbowL", "elbowR", "wristL", "wristR", "handL", "handR"
+      ]
+    },
+    "person": {
+      "title": "사람 모양",
+      "height": [0.9, 1.1],
+      "joints": [
+        "mixamorig:Hips", "mixamorig:Spine", "mixamorig:Head", "mixamorig:RightArm", "mixamorig:LeftArm",
+        "mixamorig:RightForeArm", "mixamorig:LeftForeArm", "mixamorig:RightHand", "mixamorig:LeftHand",
+        "mixamorig:RightUpLeg", "mixamorig:LeftUpLeg", "mixamorig:RightLeg", "mixamorig:LeftLeg",
+        "mixamorig:RightFoot", "mixamorig:LeftFoot"
+      ]
+    }
+  },
+  "bodies": {
+    "corgi": { "title": "웰시 코기", "family": "quadruped" },
+    "tuxedo": { "title": "턱시도 고양이", "family": "quadruped" },
+    "siamese": { "title": "샴 고양이", "family": "quadruped" },
+    "fox": { "title": "여우", "family": "quadruped" },
+    "rabbit": { "title": "토끼", "family": "quadruped" },
+    "panda": { "title": "판다", "family": "quadruped" },
+    "raccoon": { "title": "라쿤", "family": "quadruped" },
+    "penguin": { "title": "펭귄", "family": "bird" },
+    "chick": { "title": "병아리", "family": "bird" },
+    "mallard": { "title": "청둥오리", "family": "bird" },
+    "owl": { "title": "부엉이", "family": "bird" },
+    "parrot": { "title": "앵무새", "family": "bird" },
+    "puffin": { "title": "퍼핀", "family": "bird" },
+    "astronaut": { "title": "우주비행사", "family": "person" },
+    "ninja": { "title": "닌자", "family": "person" },
+    "firefighter": { "title": "소방관", "family": "person" },
+    "silk": { "title": "줄타기 곡예사", "family": "person" }
+  },
+  "codes": ["GAMST"]
+}

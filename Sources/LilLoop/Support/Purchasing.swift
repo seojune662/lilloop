@@ -21,8 +21,8 @@ struct Till {
 }
 
 extension Model {
-    /// Launch. What was bought is read again, and from then on once a day,
-    /// so that a refund reaches an app that is never quit.
+    /// Launch. What was bought or received is read again, and from then on
+    /// once a day, so that a refund reaches an app that is never quit.
     func startStore() {
         guard purchases != nil, till.routine == nil else { return }
         refreshPurchases(.launch)
@@ -134,6 +134,7 @@ extension Model {
     }
 
     private func take(_ standing: Purchases.Standing) {
+        if let characters = standing.characters { settle(characters) }
         let before = Set(game.licensed ?? [])
         // The first screen has no character yet; the next look applies it.
         if setup != .firstMeeting, Set(standing.actors) != before {

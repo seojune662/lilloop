@@ -43,7 +43,7 @@ enum BirdFigure {
         let fit: Fit
         /// Whether its upper neck is a link of its own (`nape`).
         let nape: Bool
-        var page: CGImage? { model.texture }
+        let page: CGImage
     }
 
     private final class Shelf: @unchecked Sendable {
@@ -62,6 +62,8 @@ enum BirdFigure {
     /// The bird's model and what the rig takes from it, or nil to draw the
     /// bird made in code.
     static func loaded(_ actor: DesktopActor) -> Loaded? {
+        // A character received with a code, on this one's body (GuestFigure).
+        if let worn = GuestFigure.on(actor) { return guests.model(worn) { read($0, page: GuestFigure.page) } }
         guard wanted(actor) else { return nil }
         shelf.lock.lock()
         defer { shelf.lock.unlock() }
@@ -71,17 +73,28 @@ enum BirdFigure {
         return found
     }
 
+    private static let guests = GuestFigure.Shelf<Loaded>()
+
     private static func read(_ actor: DesktopActor) -> Loaded? {
         let bundle =
             Bundle.main.url(forResource: "LilLoop_LoopArt", withExtension: "bundle").flatMap(Bundle.init(url:))
             ?? Bundle.module
-        guard let url = bundle.url(forResource: actor.rawValue, withExtension: "glb", subdirectory: "Media/Cast"),
-            let data = try? Data(contentsOf: url), let model = try? RiggedModel(glb: data), model.texture != nil,
-            let fit = Fit(model)
+        return bundle.url(forResource: actor.rawValue, withExtension: "glb", subdirectory: "Media/Cast")
+            .flatMap { read($0) { $0 } }
+    }
+
+    private static func read(_ url: URL, page size: (CGImage) -> CGImage?) -> Loaded? {
+        guard let data = try? Data(contentsOf: url), let model = try? RiggedModel(glb: data),
+            let page = model.texture.flatMap(size)
         else { return nil }
+        return fitted(model, page)
+    }
+
+    static func fitted(_ model: RiggedModel, _ page: CGImage) -> Loaded? {
+        guard let fit = Fit(model) else { return nil }
         // Every weight on a bone this binder places.
         for j in model.names where Bone(named: j) == nil && !j.hasPrefix("mark.") { return nil }
-        return Loaded(model: model, fit: fit, nape: model.names.contains("\(nape)"))
+        return Loaded(model: model, fit: fit, nape: model.names.contains("\(nape)"), page: page)
     }
 
     /// The model's colour texture: the first page of the bird's body.
@@ -217,7 +230,8 @@ enum BirdFigure {
             }
         }
         rests.lock.lock()
-        rests.bones[actor] = Dictionary(uniqueKeysWithValues: [Bone.trunk, .head, .footL, .footR].map { ($0, rest($0)) })
+        rests.bones[GuestFigure.mark(actor)] =
+            Dictionary(uniqueKeysWithValues: [Bone.trunk, .head, .footL, .footR].map { ($0, rest($0)) })
         rests.lock.unlock()
         bindWhole(&mesh, model, page: page, frames: frames, gain: exposure(actor))
     }
@@ -227,8 +241,11 @@ enum BirdFigure {
     /// and puffin came out darker (the mean light of the standing figure,
     /// BirdModelLookTests `measure`: 0.28 against 0.41, 0.28 against 0.40,
     /// 0.31 against 0.44); the others were close.
+    ///
+    /// A received character's texture is drawn as it is.
     static func exposure(_ actor: DesktopActor) -> Float {
-        switch actor {
+        guard GuestFigure.on(actor) == nil else { return 1 }
+        return switch actor {
         case .owl: 1.48
         case .penguin: 1.45
         case .puffin: 1.46
@@ -306,14 +323,15 @@ enum BirdFigure {
     }
     private final class Rests: @unchecked Sendable {
         let lock = NSLock()
-        var bones: [DesktopActor: [Bone: Rest]] = [:]
+        /// By whose model it is (GuestFigure.mark).
+        var bones: [String: [Bone: Rest]] = [:]
     }
     private static let rests = Rests()
 
     private static func rest(_ actor: DesktopActor, _ bone: Bone = .trunk) -> Rest? {
         rests.lock.lock()
         defer { rests.lock.unlock() }
-        return rests.bones[actor]?[bone]
+        return rests.bones[GuestFigure.mark(actor)]?[bone]
     }
 
     /// The top of the model's head in the head bone's own axes, for a turn

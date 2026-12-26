@@ -61,6 +61,9 @@ package struct SportsKit: Codable, Equatable, Sendable {
     package var tone: PlayerTone = .tan
     package var roots: [String] = []
     package var hair: PlayerHair = .cropped
+    /// The received character whose model is worn on this body (Guest.swift).
+    /// Told where the desktop's character is drawn, and never saved.
+    package var guest: String?
 
     package init() {}
 

@@ -57,6 +57,6 @@ struct TrickMenu: View {
             Label("개인기", systemImage: "figure.play")
         }
         .fixedSize()
-        .help(preview == nil ? "캐릭터가 땅에 있을 때 ⌥ 키를 누르고 끌어 목표 지점을 정할 수 있습니다." : "미리보기에서 할 놀이 선택")
+        .help(preview != nil ? "미리보기에서 할 놀이 선택" : actor.onWheels ? "" : "캐릭터가 땅에 있을 때 ⌥ 키를 누르고 끌어 목표 지점을 정할 수 있습니다.")
     }
 }

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>캐릭터 코드</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --back: light-dark(#f5f5f7, #1e1e20); --card: light-dark(#fff, #2a2a2d); --line: light-dark(#0000001a, #ffffff1f);
+    --text: light-dark(#1d1d1f, #f5f5f7); --soft: light-dark(#6e6e73, #a1a1a6); --blue: light-dark(#0066cc, #4da3ff); --red: light-dark(#c4260f, #ff7a68);
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; background: var(--back); color: var(--text); font: 13px/1.45 -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif }
+  main { max-width: 880px; margin: 0 auto; padding: 24px 20px 60px }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 4px }
+  h1 { font-size: 22px; margin: 0 } h2 { font-size: 15px; margin: 0 }
+  p { margin: 0 } .soft { color: var(--soft) } .small { font-size: 12px }
+  .side { font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; color: var(--soft) }
+  .side.live { color: var(--blue); border-color: currentColor }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 20px }
+  button, select, input { font: inherit; color: inherit }
+  button { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 11px; cursor: pointer }
+  button:hover { border-color: var(--soft) } button:disabled { opacity: .5; cursor: default }
+  button.main { background: var(--blue); border-color: transparent; color: light-dark(#fff, #0b1a2b) } button.bad { color: var(--red) }
+  button.plain { background: none; border-color: transparent; color: var(--blue); padding: 4px 6px }
+  button.plain.bad { color: var(--red) }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px }
+  .top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap } .top .grow { flex: 1; min-width: 180px }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px } th { text-align: left; font-weight: 500; color: var(--soft); font-size: 11px; padding: 4px 8px 4px 0 }
+  td { border-top: 1px solid var(--line); padding: 6px 8px 6px 0; vertical-align: middle } td:last-child { text-align: right; white-space: nowrap; padding-right: 0 }
+  td select { width: auto }
+  code { font: 13px ui-monospace, Menlo, monospace; user-select: all; white-space: nowrap } .off code { text-decoration: line-through; color: var(--soft) }
+  .note { overflow-wrap: anywhere }
+  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; padding: 18px 20px; width: min(430px, calc(100vw - 40px)) }
+  dialog::backdrop { background: #0006 }
+  form { display: grid; gap: 12px } label { display: grid; gap: 4px } label > span { font-weight: 500 }
+  input[type=text], select { background: light-dark(#fff, #1e1e20); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100% }
+  .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px }
+  .error { color: var(--red); white-space: pre-line } .error:empty { display: none }
+  #said { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--text); color: var(--back); border-radius: 8px; padding: 8px 14px; opacity: 0; transition: opacity .2s; pointer-events: none }
+  #said.on { opacity: 1 }
+  @media (prefers-reduced-motion: reduce) { #said { transition: none } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>캐릭터 코드</h1><span class="side" id="side"></span></header>
+  <p class="soft">캐릭터를 올리고 코드를 만들어 받을 사람에게 보냅니다. 앱에 그 코드를 넣은 사람에게만 캐릭터가 나타납니다.</p>
+  <div class="bar">
+    <button class="main" id="upload">캐릭터 올리기…</button>
+    <button id="reload">새로고침</button>
+  </div>
+  <p class="error" id="trouble" role="alert"></p>
+  <section id="list" aria-live="polite"></section>
+</main>
+
+<dialog id="model" aria-labelledby="modelTitle">
+  <form method="dialog">
+    <h2 id="modelTitle">캐릭터 올리기</h2>
+    <label><span>모델 파일 (GLB)</span><input type="file" name="file" accept=".glb,model/gltf-binary" required></label>
+    <label><span>이름</span><input type="text" name="title" maxlength="24" placeholder="초코" required></label>
+    <label><span>움직임</span><select name="body"></select><small class="soft">이 캐릭터처럼 걷고 개인기를 합니다. 모델의 뼈대가 이 몸에 맞춰져 있어야 합니다.</small></label>
+    <p class="error" role="alert"></p>
+    <div class="row"><button type="button" data-close>취소</button><button class="main" type="submit">올리기</button></div>
+  </form>
+</dialog>
+
+<dialog id="code" aria-labelledby="codeTitle">
+  <form method="dialog">
+    <h2 id="codeTitle">코드 만들기</h2>
+    <label><span>받을 사람 (메모)</span><input type="text" name="note" maxlength="200" placeholder="예: 인스타 @…"><small class="soft">이 페이지에서만 보입니다.</small></label>
+    <label><span>쓸 수 있는 Mac</span><select name="installs"><option value="1">1대</option><option value="3" selected>3대</option><option value="10">10대</option><option value="100">100대</option><option value="">제한 없음</option></select></label>
+    <label><span>코드 직접 정하기 (선택)</span><input type="text" name="code" maxlength="60" autocomplete="off" spellcheck="false" placeholder="비워 두면 무작위로 만듭니다"><small class="soft">짧거나 뻔한 말은 다른 사람이 맞힐 수 있습니다.</small></label>
+    <p class="error" role="alert"></p>
+    <div class="row"><button type="button" data-close>취소</button><button class="main" type="submit">만들기</button></div>
+  </form>
+</dialog>
+<div id="said" role="status"></div>
+
+<script>
+  const key = location.hash.slice(1);
+  const $ = (id) => document.getElementById(id);
+  const ask = async (deed, body, query = '') => {
+    const answer = await fetch(deed + query, { method: 'POST', headers: { 'X-Desk-Key': key }, body: body instanceof Blob ? body : JSON.stringify(body ?? {}) })
+      .catch(() => { throw new Error('연결이 끊겼습니다. 캐릭터 코드를 다시 여십시오.'); });
+    const value = await answer.json();
+    if (!answer.ok) throw new Error(value.error);
+    return value;
+  };
+  const make = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((child) => child != null));
+    return node;
+  };
+  let hush;
+  const say = (text) => {
+    $('said').textContent = text; $('said').classList.add('on');
+    clearTimeout(hush); hush = setTimeout(() => $('said').classList.remove('on'), 2200);
+  };
+  const copy = async (text, done) => { await navigator.clipboard.writeText(text); say(done); };
+  const day = (value) => new Date(value).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
+  const letter = (character, code) => `LIL LOOP에서 ‘${character.title}’ 캐릭터를 받는 코드입니다.\n\n${code.spelled}\n\n1. https://www.lilloop.app 에서 앱을 받습니다. 이미 있으면 최신 버전으로 업데이트합니다.\n2. 앱의 홈에서 ‘코드 입력’을 누르고 위 코드를 넣습니다.`;
+
+  let bodies = {};
+  const button = (title, run, look = '') => {
+    const node = make('button', { type: 'button', textContent: title, className: look });
+    node.onclick = async () => {
+      node.disabled = true;
+      $('trouble').textContent = '';
+      try { await run(); } catch (error) { $('trouble').textContent = error.message; } finally { node.disabled = false; }
+    };
+    return node;
+  };
+  const change = (deed, body, done) => async () => { await ask(deed, body); await load(); say(done); };
+
+  const codeRow = (character, code) => {
+    const state = code.revoked ? '회수됨' : code.stopped ? '중지됨' : '사용 가능';
+    const actions = make('td', {});
+    if (!code.revoked && !code.stopped) actions.append(button('안내문 복사', () => copy(letter(character, code), '받을 사람에게 보낼 글을 복사했습니다.'), 'plain'));
+    if (!code.revoked) actions.append(button(code.stopped ? '다시 열기' : '중지', change('stop', { code: code.code, on: !code.stopped }, code.stopped ? '코드를 다시 열었습니다.' : '새로 쓸 수 없게 했습니다.'), 'plain'));
+    actions.append(button(code.revoked ? '되돌리기' : '회수', async () => {
+      if (!code.revoked && !confirm(`이 코드로 ‘${character.title}’을(를) 받은 Mac ${code.used}대에서 캐릭터를 거둡니다. 계속하시겠습니까?`)) return;
+      await change('revoke', { code: code.code, on: !code.revoked }, code.revoked ? '캐릭터를 돌려주었습니다.' : '다음 확인 때 캐릭터가 사라집니다.')();
+    }, code.revoked ? 'plain' : 'plain bad'));
+    if (code.revoked) actions.append(button('삭제…', async () => {
+      if (confirm(`코드 ${code.spelled}와(과) 사용한 기록을 지웁니다. 되돌릴 수 없습니다.`)) await change('discard', { code: code.code }, '코드를 삭제했습니다.')();
+    }, 'plain bad'));
+    const limit = make('select', { ariaLabel: '쓸 수 있는 Mac 수' });
+    for (const n of [...new Set([1, 3, 10, 100, code.installs].filter((n) => n != null))].sort((a, b) => a - b)) limit.append(make('option', { value: n, textContent: `${n}대`, selected: n === code.installs }));
+    limit.append(make('option', { value: '', textContent: '제한 없음', selected: code.installs == null }));
+    limit.onchange = async () => {
+      try { await change('installs', { code: code.code, installs: limit.value ? Number(limit.value) : null }, '바꾸었습니다.')(); } catch (error) { $('trouble').textContent = error.message; }
+    };
+    const spelled = make('code', { textContent: code.spelled, title: '눌러서 복사' });
+    spelled.onclick = () => copy(code.spelled, '코드를 복사했습니다.');
+    return make('tr', { className: code.revoked || code.stopped ? 'off' : '' },
+      make('td', {}, spelled), make('td', { className: 'note', textContent: code.note || '—' }),
+      make('td', { textContent: code.lastUsed ? `${code.used}대 · ${day(code.lastUsed)}` : '아직 없음' }), make('td', {}, limit), make('td', { textContent: state }), actions);
+  };
+
+  const card = (character) => {
+    const about = `${bodies[character.body]?.title ?? character.body} 움직임 · 버전 ${character.version} · ${(character.bytes / 1048576).toFixed(1)} MB · ${day(character.updated)}`;
+    const node = make('article', { className: 'card' }, make('div', { className: 'top' },
+      make('div', { className: 'grow' }, make('h2', { textContent: character.title }), make('p', { className: 'soft small', textContent: about })),
+      button('코드 만들기…', () => openCode(character), 'main'),
+      button('모델 바꾸기…', () => openModel(character)),
+      button('이름 변경…', async () => {
+        const title = prompt('새 이름', character.title);
+        if (title && title.trim() !== character.title) await change('rename', { character: character.id, title }, '이름을 바꾸었습니다.')();
+      }),
+      button('삭제…', async () => {
+        if (confirm(`‘${character.title}’과(와) 코드 ${character.codes.length}개, 올린 파일을 지웁니다. 이미 받은 사람에게서도 사라지고 되돌릴 수 없습니다.`)) await change('remove', { character: character.id }, '삭제했습니다.')();
+      }, 'bad')));
+    if (!character.codes.length) return node.append(make('p', { className: 'soft small', textContent: '아직 코드가 없습니다.', style: 'margin-top:10px' })), node;
+    node.append(make('table', {}, make('thead', {}, make('tr', {}, ...['코드', '받을 사람', '사용한 Mac', '한도', '상태', ''].map((title) => make('th', { textContent: title, scope: 'col' })))),
+      make('tbody', {}, ...character.codes.map((code) => codeRow(character, code)))));
+    return node;
+  };
+
+  async function load() {
+    const { ready, environment, characters, ...rest } = await ask('list');
+    bodies = rest.bodies;
+    $('side').textContent = environment === 'live' ? '실서비스' : '시험용';
+    $('side').classList.toggle('live', environment === 'live');
+    $('upload').disabled = !ready;
+    if (!ready) {
+      return $('list').replaceChildren(make('div', { className: 'card' }, make('h2', { textContent: '처음 한 번 준비가 필요합니다' }),
+        make('p', { className: 'soft', textContent: '데이터베이스에 캐릭터와 코드를 담을 표를 만듭니다. 기존 결제 기록은 건드리지 않습니다.', style: 'margin:4px 0 10px' }),
+        button('표 만들기', change('prepare', {}, '준비했습니다.'), 'main')));
+    }
+    if (!$('model').querySelector('option')) {
+      for (const [family, { title }] of Object.entries(rest.families)) {
+        $('model').querySelector('select').append(make('optgroup', { label: title }, ...Object.entries(bodies).filter(([, body]) => body.family === family).map(([value, body]) => make('option', { value, textContent: body.title }))));
+      }
+    }
+    $('list').replaceChildren(...(characters.length ? characters.map(card) : [make('p', { className: 'soft', textContent: '올린 캐릭터가 없습니다.' })]));
+  }
+
+  const dialogs = { model: null, code: null };
+  const open = (name, character) => {
+    dialogs[name] = character;
+    const dialog = $(name);
+    dialog.querySelector('form').reset();
+    dialog.querySelector('.error').textContent = '';
+    dialog.showModal();
+    return dialog;
+  };
+  const openModel = (character) => {
+    const dialog = open('model', character);
+    $('modelTitle').textContent = character ? `‘${character.title}’ 모델 바꾸기` : '캐릭터 올리기';
+    if (character) { dialog.querySelector('[name=title]').value = character.title; dialog.querySelector('[name=body]').value = character.body; }
+  };
+  const openCode = (character) => { open('code', character); $('codeTitle').textContent = `‘${character.title}’ 코드 만들기`; };
+  const submit = (name, run) => {
+    const form = $(name).querySelector('form');
+    form.querySelector('[data-close]').onclick = () => $(name).close();
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const send = form.querySelector('[type=submit]'), title = send.textContent;
+      send.disabled = true; send.textContent = '잠시만…'; form.querySelector('.error').textContent = '';
+      try { await run(new FormData(form), dialogs[name]); $(name).close(); } catch (error) { form.querySelector('.error').textContent = error.message; } finally { send.disabled = false; send.textContent = title; }
+    };
+  };
+  submit('model', async (form, character) => {
+    const query = new URLSearchParams({ title: form.get('title'), body: form.get('body'), ...(character ? { id: character.id } : {}) });
+    const made = await ask('model', form.get('file'), `?${query}`);
+    await load(); say(character ? `새 버전(${made.version})을 올렸습니다.` : '올렸습니다. 이제 코드를 만드십시오.');
+  });
+  submit('code', async (form, character) => {
+    const { spelled } = await ask('code', { character: character.id, note: form.get('note'), code: form.get('code'), installs: form.get('installs') ? Number(form.get('installs')) : null });
+    await load(); await copy(spelled, `${spelled} 코드를 만들어 복사했습니다.`).catch(() => say(`${spelled} 코드를 만들었습니다.`));
+  });
+  const run = (work) => async () => { $('trouble').textContent = ''; try { await work(); } catch (error) { $('trouble').textContent = error.message; } };
+  $('upload').onclick = () => openModel(null);
+  $('reload').onclick = run(load);
+  run(load)();
+</script>
+</body>
+</html>

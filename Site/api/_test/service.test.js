@@ -98,7 +98,7 @@ test('buying a character: checkout, then nothing until Paddle says it was paid',
 
   // Another install has nothing, and cannot see this one's orders.
   const other = await shop.have(install());
-  assert.deepEqual(other, { environment: 'sandbox', actors: [], orders: [], pending: [] });
+  assert.deepEqual(other, { environment: 'sandbox', actors: [], orders: [], pending: [], characters: [] });
 });
 
 test('nothing is granted without Paddle\'s signature', async () => {
@@ -421,7 +421,7 @@ test('sandbox and live never meet, even in one database', async () => {
   assert.equal((await ask('checkout', { method: 'POST', headers: auth, body: '{"offer":"all"}' })).body.error, 'sales_disabled');
   assert.deepEqual(reached, []);
   // What the sandbox sold is not owned in live.
-  assert.deepEqual((await ask('entitlements', { headers: auth })).body, { environment: 'live', actors: [], orders: [], pending: [] });
+  assert.deepEqual((await ask('entitlements', { headers: auth })).body, { environment: 'live', actors: [], orders: [], pending: [], characters: [] });
   // A sandbox notification does not pass the live signature check.
   assert.equal((await ask('webhook', { method: 'POST', headers: paid.headers, body: paid.body })).status, 401);
   // The simulator's events are refused in live even when signed with the live secret.

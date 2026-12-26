@@ -1,0 +1,481 @@
+{
+ "_defaults": {
+  "foot": 0.034,
+  "texture": 1024,
+  "jpeg": 82,
+  "smooth": 4
+ },
+ "tuxedo": {
+  "height": 0.7,
+  "legs": {
+   "fore": {
+    "R": [
+     "0_Right_Limb_0",
+     "0_Right_Limb_1",
+     "0_Right_Limb_2",
+     "0_Right_Limb_3"
+    ],
+    "L": [
+     "0_Left_Limb_0",
+     "0_Left_Limb_1",
+     "0_Left_Limb_2",
+     "0_Left_Limb_3"
+    ]
+   },
+   "hind": {
+    "R": [
+     "1_Right_Limb_0",
+     "1_Right_Limb_1",
+     "1_Right_Limb_2",
+     "1_Right_Limb_3"
+    ],
+    "L": [
+     "bone_30",
+     "1_Left_Limb_0",
+     "1_Left_Limb_1",
+     "1_Left_Limb_2"
+    ]
+   }
+  },
+  "head_joints": [
+   "bone_10",
+   "Head_0",
+   "Head_1",
+   "bone_18",
+   "bone_19",
+   "bone_20",
+   "bone_21"
+  ],
+  "ear_joints": [
+   [
+    "bone_13",
+    "bone_14"
+   ],
+   [
+    "Head_2",
+    "Head_3",
+    "Head_4"
+   ]
+  ],
+  "head_pivot": "Head_0",
+  "tail_joints": [
+   "bone_29",
+   "bone_42",
+   "bone_43",
+   "bone_44"
+  ],
+  "tail_root": "bone_42",
+  "whiskers": {
+   "pct": 97,
+   "below": 3,
+   "out": 0.2,
+   "reach": 4
+  },
+  "sit_hock": 1.3
+ },
+ "siamese": {
+  "height": 0.71,
+  "legs": {
+   "fore": {
+    "R": [
+     "0_Right_Limb_0",
+     "0_Right_Limb_1",
+     "0_Right_Limb_2",
+     "0_Right_Limb_3"
+    ],
+    "L": [
+     "0_Left_Limb_0",
+     "0_Left_Limb_1",
+     "0_Left_Limb_2",
+     "0_Left_Limb_3"
+    ]
+   },
+   "hind": {
+    "R": [
+     "1_Right_Limb_0",
+     "1_Right_Limb_1",
+     "1_Right_Limb_2",
+     "1_Right_Limb_3"
+    ],
+    "L": [
+     "1_Left_Limb_0",
+     "1_Left_Limb_1",
+     "1_Left_Limb_2",
+     "1_Left_Limb_3"
+    ]
+   }
+  },
+  "head_joints": [
+   "Head_0",
+   "Head_1",
+   "Head_2",
+   "Head_3",
+   "bone_8",
+   "bone_9",
+   "bone_10",
+   "bone_11",
+   "bone_12",
+   "bone_13",
+   "bone_15",
+   "bone_16",
+   "bone_18",
+   "bone_19",
+   "bone_20",
+   "bone_21",
+   "bone_22",
+   "bone_23"
+  ],
+  "ear_joints": [
+   [
+    "bone_7"
+   ],
+   [
+    "bone_17"
+   ]
+  ],
+  "head_pivot": "Head_1",
+  "tail_joints": [
+   "bone_35",
+   "Tail_0",
+   "Tail_1",
+   "Tail_2"
+  ],
+  "tail_root": "bone_35",
+  "whiskers": {
+   "pct": 97,
+   "below": 3.0,
+   "out": 0.2,
+   "reach": 4.0
+  },
+  "sit_hock": 1.3
+ },
+ "corgi": {
+  "height": 0.68,
+  "foot": 0.0408,
+  "legs": {
+   "fore": {
+    "R": [
+     "0_Right_Limb_1",
+     "0_Right_Limb_2",
+     [
+      "mix",
+      "0_Right_Limb_2",
+      "0_Right_Limb_3",
+      0.72
+     ],
+     "0_Right_Limb_4"
+    ],
+    "L": [
+     "0_Left_Limb_0",
+     "0_Left_Limb_1",
+     [
+      "mix",
+      "0_Left_Limb_1",
+      "0_Left_Limb_2",
+      0.72
+     ],
+     "0_Left_Limb_3"
+    ]
+   },
+   "hind": {
+    "R": [
+     "bone_31",
+     "1_Right_Limb_0",
+     "1_Right_Limb_1",
+     [
+      -0.206,
+      0.045,
+      -0.4
+     ]
+    ],
+    "L": [
+     "1_Left_Limb_0",
+     "1_Left_Limb_1",
+     "1_Left_Limb_2",
+     "1_Left_Limb_3"
+    ]
+   }
+  },
+  "head_joints": [
+   "Head_0",
+   "Head_1",
+   "Head_2",
+   "bone_7",
+   "bone_10",
+   "bone_11",
+   "bone_12",
+   "bone_13",
+   "bone_14",
+   "bone_15"
+  ],
+  "ear_joints": [
+   [
+    "bone_8"
+   ],
+   [
+    "bone_9"
+   ]
+  ],
+  "head_pivot": "Head_0",
+  "tail_joints": [
+   "bone_26"
+  ],
+  "tail_bones": 0,
+  "head_from": [
+   0.2,
+   0.5
+  ],
+  "neck_from": [
+   0.0,
+   0.2
+  ],
+  "gait": [
+   2.0,
+   0.4
+  ],
+  "drop": [
+   {
+    "bones": [
+     "head",
+     "neck"
+    ],
+    "ymax": 0.405,
+    "zmax": -0.07,
+    "why": "whisker clump on the far cheek",
+    "any": true
+   }
+  ]
+ },
+ "fox": {
+  "height": 0.72,
+  "foot": 0.0357,
+  "legs": {
+   "fore": {
+    "R": [
+     "0_Right_Limb_0",
+     "0_Right_Limb_1",
+     "0_Right_Limb_2",
+     "0_Right_Limb_3"
+    ],
+    "L": [
+     "0_Left_Limb_0",
+     "0_Left_Limb_1",
+     "0_Left_Limb_2",
+     "0_Left_Limb_3"
+    ]
+   },
+   "hind": {
+    "R": [
+     "1_Right_Limb_0",
+     "1_Right_Limb_1",
+     "1_Right_Limb_2",
+     "1_Right_Limb_3"
+    ],
+    "L": [
+     "1_Left_Limb_0",
+     "1_Left_Limb_1",
+     "1_Left_Limb_2",
+     "1_Left_Limb_3"
+    ]
+   }
+  },
+  "head_joints": [
+   "Head_0",
+   "Head_1",
+   "Head_2",
+   "Head_3"
+  ],
+  "ear_cut": 0.075,
+  "head_pivot": "Head_1",
+  "tail_joints": [
+   "bone_19",
+   "Tail_0",
+   "Tail_1",
+   "Tail_2",
+   "Tail_3",
+   "Tail_4"
+  ],
+  "tail_root": "bone_19",
+  "whiskers": {},
+  "sit_hock": 1.3
+ },
+ "rabbit": {
+  "height": 0.68,
+  "foot": 0.0415,
+  "legs": {
+   "fore": {
+    "R": [
+     "Spine_3",
+     "0_Right_Limb_0",
+     "0_Right_Limb_1",
+     "0_Right_Limb_2"
+    ],
+    "L": [
+     "bone_5",
+     "0_Left_Limb_0",
+     "0_Left_Limb_1",
+     "0_Left_Limb_2"
+    ]
+   },
+   "hind": {
+    "R": [
+     "1_Right_Limb_0",
+     "1_Right_Limb_1",
+     "1_Right_Limb_2",
+     "1_Right_Limb_3"
+    ],
+    "L": [
+     "1_Left_Limb_0",
+     "1_Left_Limb_1",
+     "1_Left_Limb_2",
+     "1_Left_Limb_3"
+    ]
+   }
+  },
+  "head_joints": [
+   "Head_0"
+  ],
+  "ear_cut": 0.2,
+  "head_pivot": "Head_0",
+  "tail_joints": [
+   "bone_23",
+   "bone_24",
+   "bone_25"
+  ],
+  "tail_bones": 0,
+  "toes": "own",
+  "plantigrade_hind": true,
+  "toe_hind": 0.2,
+  "flight": [
+   0.45,
+   0.6
+  ]
+ },
+ "panda": {
+  "height": 0.673,
+  "foot": 0.057,
+  "legs": {
+   "fore": {
+    "R": [
+     [
+      0.146,
+      0.405,
+      0.125
+     ],
+     "0_Right_Limb_0",
+     [
+      "mix",
+      "0_Right_Limb_0",
+      "0_Right_Limb_1",
+      0.8
+     ],
+     "0_Right_Limb_1"
+    ],
+    "L": [
+     "0_Left_Limb_0",
+     "0_Left_Limb_1",
+     [
+      "mix",
+      "0_Left_Limb_1",
+      "0_Left_Limb_2",
+      0.8
+     ],
+     "0_Left_Limb_3"
+    ]
+   },
+   "hind": {
+    "R": "mirror",
+    "L": [
+     "bone_12",
+     "1_Left_Limb_0",
+     "1_Left_Limb_1",
+     "1_Left_Limb_2"
+    ]
+   }
+  },
+  "head_joints": [
+   "Head_0",
+   "Head_1"
+  ],
+  "ear_cut": 0.06,
+  "head_pivot": "Head_0",
+  "tail_joints": [],
+  "tail_bones": 0,
+  "toes": "own",
+  "plantigrade_hind": true,
+  "toe_pts": {
+   "fore_R": [
+    0.355,
+    0.125,
+    0.115
+   ]
+  },
+  "head_from": [
+   0.5,
+   0.8
+  ],
+  "toe_fore": 0.03,
+  "gait": [
+   1.3,
+   0.6
+  ]
+ },
+ "raccoon": {
+  "height": 0.677,
+  "foot": 0.0439,
+  "legs": {
+   "fore": {
+    "R": [
+     "bone_9",
+     "0_Right_Limb_0",
+     "0_Right_Limb_1",
+     "0_Right_Limb_2"
+    ],
+    "L": [
+     "bone_5",
+     "bone_6",
+     "0_Left_Limb_0",
+     "0_Left_Limb_1"
+    ]
+   },
+   "hind": {
+    "R": [
+     "bone_20",
+     "1_Right_Limb_0",
+     [
+      -0.162,
+      0.102,
+      0.064
+     ],
+     [
+      -0.115,
+      0.035,
+      0.076
+     ]
+    ],
+    "L": [
+     "bone_16",
+     "1_Left_Limb_0",
+     "1_Left_Limb_1",
+     "1_Left_Limb_2"
+    ]
+   }
+  },
+  "head_joints": [
+   "Head_0"
+  ],
+  "head_pivot": "Head_0",
+  "tail_joints": [
+   "bone_14",
+   "Tail_0"
+  ],
+  "tail_root": "bone_14",
+  "plantigrade_hind": true,
+  "head_from": [
+   0.55,
+   0.85
+  ],
+  "whiskers": {},
+  "head_yaw": 35
+ }
+}

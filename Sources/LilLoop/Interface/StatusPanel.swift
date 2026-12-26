@@ -175,8 +175,8 @@ struct StatusPanel: View {
 
     /// Less often needed: which character, the camera, and where it stands.
     @ViewBuilder private var more: some View {
-        Picker("캐릭터", selection: Binding(get: { model.actor }, set: { model.use($0) })) {
-            ForEach(model.owned) { actor in Text(model.title(of: actor)).tag(actor) }
+        Picker("캐릭터", selection: Binding(get: { model.member }, set: { model.use($0) })) {
+            ForEach(model.members) { Text($0.title).tag($0) }
         }
         Picker("보는 방향", selection: Binding(get: { model.space.view }, set: { model.space(\.view, $0) })) {
             ForEach(SurfaceView.allCases.reversed(), id: \.self) { view in Text(view.subtitle).tag(view) }

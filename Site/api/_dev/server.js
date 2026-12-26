@@ -9,13 +9,18 @@
 // PORT (default 8787) and STORE_DATA (a folder to keep the ledger in between
 // runs) are optional. With a made-up Paddle, POST /__fake/<pay|decline|refund|
 // approve|reject|chargeback|resend>?t=<txn> makes it send what Paddle would.
+// The owner's desk for characters and their codes (desk.js) is at /__desk/,
+// on this server's own database, whatever keys are used.
 
+import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createService } from '../_lib/service.js';
+import { createDeskPage } from './desk-page.js';
+import { createDesk } from './gifts.js';
 import { fakeEnv, fakePaddle, localDatabase } from './local.js';
 
 const site = fileURLToPath(new URL('../../', import.meta.url));
@@ -28,6 +33,16 @@ const services = {};
 for (const environment of ['sandbox', 'live']) {
   services[environment] = createService({ environment, db: local.db, env, ...(paddle ? { fetcher: paddle.fetcher } : {}) });
 }
+
+const deskKey = randomBytes(24).toString('base64url');
+const deskPage = createDeskPage({
+  desk: createDesk(local.db, 'sandbox'),
+  environment: 'sandbox',
+  key: deskKey,
+  hosts: () => [`127.0.0.1:${port}`, `localhost:${port}`],
+  ready: async () => true,
+  prepare: async () => {},
+});
 
 const rules = JSON.parse(await readFile(join(site, 'vercel.json'), 'utf8')).headers.map((rule) => ({
   pattern: new RegExp(`^${rule.source}$`),
@@ -72,6 +87,7 @@ const server = createServer(async (request, response) => {
       response.writeHead(answer.status, Object.fromEntries(answer.headers));
       return response.end(Buffer.from(await answer.arrayBuffer()));
     }
+    if (url.pathname.startsWith('/__desk/')) return await deskPage(request, response, url.pathname.slice('/__desk/'.length), url.searchParams);
     const fake = /^\/__fake\/([a-z]+)$/.exec(url.pathname);
     if (fake && paddle && request.method === 'POST') {
       const result = await pretend(fake[1], url.searchParams.get('t'));
@@ -102,6 +118,7 @@ server.listen(port, '127.0.0.1', () => {
   console.log(`store on http://127.0.0.1:${port} (${made ? 'made-up Paddle' : 'real Paddle keys'})`);
   console.log(state('sandbox'));
   console.log(state('live'));
+  console.log(`desk (sandbox): http://127.0.0.1:${port}/__desk/#${deskKey}`);
 });
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {

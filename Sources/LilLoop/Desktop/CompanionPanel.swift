@@ -10,6 +10,8 @@ final class CompanionPanel: NSPanel {
     var look: Look = .classic
     var wardrobe = Preferences()
     var actor: DesktopActor = .original { didSet {if oldValue != actor {poseInFlight=nil}} }
+    /// Which character received with a code has that body, if one has.
+    var guest: String? { didSet { if oldValue != guest { poseInFlight = nil } } }
     private(set) var poseInFlight: LiveMotion?
     private(set) var miniature: RenderedFigure?
     private var visibleModel: Kinetic.Prepared?
@@ -270,7 +272,7 @@ final class CompanionPanel: NSPanel {
         let role = courseActor ?? (isPreview ? .original : actor)
         let body = live.flatMap { _ in
             Kinetic.shared.load(
-                role, stage: pose.stage, look: look, kit: wardrobe.uniform(for: role),
+                role, stage: pose.stage, look: look, kit: wardrobe.attire(for: role),
                 reusing: layer === sprite ? visibleModel : nil)
         }
         if layer === sprite { visibleModel = body }
@@ -278,7 +280,7 @@ final class CompanionPanel: NSPanel {
             body?.draw(m, view: pose.view, pixels: min(568, max(160, Int(ceil(height * scale)))))
         }
         let rig = dynamic ?? (layer === sprite && role != .original
-            ? Studio.shared.draw(pose, actor: role, jump: jump, kit: wardrobe.uniform(for: role)) : nil)
+            ? Studio.shared.draw(pose, actor: role, jump: jump, kit: wardrobe.attire(for: role)) : nil)
         let custom = layer === sprite && !top && rig == nil ? photo : nil
         let drawing = custom == nil && rig == nil ? Art.photo(life.paced(pose, on: layer), look: look) : nil
         let image = rig?.image ?? custom ?? drawing?.image ?? Images.get(picture, look: look)

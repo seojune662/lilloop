@@ -8,7 +8,8 @@ import simd
 enum AnimalKeepsakes {
     private final class Paws: @unchecked Sendable {
         let lock = NSLock()
-        var points: [DesktopActor: [Bone: [V]]] = [:]
+        /// By whose model it is (GuestFigure.mark).
+        var points: [String: [Bone: [V]]] = [:]
     }
     private static let paws = Paws()
 
@@ -21,11 +22,11 @@ enum AnimalKeepsakes {
         }
         // A model bound whole (Cast/TabbyModel.swift).
         for bone in [Bone.handL, .handR] { points[bone, default: []] += mesh.boundPoints(on: bone) }
-        paws.lock.withLock { paws.points[actor] = points }
+        paws.lock.withLock { paws.points[GuestFigure.mark(actor)] = points }
     }
 
     static func sole(_ actor: DesktopActor, near: Bool, turn: Rotation) -> V {
-        let points = paws.lock.withLock { paws.points[actor]?[near ? .handL : .handR] ?? [] }
+        let points = paws.lock.withLock { paws.points[GuestFigure.mark(actor)]?[near ? .handL : .handR] ?? [] }
         guard !points.isEmpty else { return V(0.02, -0.04, 0) }
         var low = Float.greatestFiniteMagnitude
         for point in points { low = min(low, (turn * point).y) }

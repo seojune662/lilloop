@@ -20,7 +20,7 @@ enum Page: String, Identifiable, CaseIterable, Hashable {
 }
 
 enum Sheet: Identifiable {
-    case goal(Goal), rename, entry(Activity), talk, growth, family(FamilyMoment)
+    case goal(Goal), rename, entry(Activity), talk, growth, family(FamilyMoment), code
     var id: String {
         switch self {
         case .goal: "goal"
@@ -29,6 +29,7 @@ enum Sheet: Identifiable {
         case .talk: "talk"
         case .growth: "growth"
         case .family: "family"
+        case .code: "code"
         }
     }
 }
@@ -153,12 +154,22 @@ final class Model {
     var showingCheckout = false
     @ObservationIgnored let purchases: Purchases?
     @ObservationIgnored var till = Till()
+    /// The characters received with a code that are on this Mac. See
+    /// Received.swift.
+    var received: [CharacterShelf.Item]
+    /// A code on its way.
+    var reception = Reception.asking
+    @ObservationIgnored let shelf: CharacterShelf?
+    @ObservationIgnored var unpacking = false
 
     init(
         game: Game, now: Date = Date(), store: LocalStore? = nil, setup: SetupMode? = nil, purchases: Purchases? = nil
     ) {
+        var game = game
         self.purchases = purchases
         storefront = purchases == nil ? nil : .closed
+        shelf = store.map { CharacterShelf(directory: $0.directory) }
+        received = Self.unpack(shelf, for: &game)
         self.setup = setup
         photos = PersonalAlbum(saved: game.portraits, store: store)
         self.game = game
@@ -181,7 +192,8 @@ final class Model {
     var goals: [Goal] { game.todaysGoals(today) }
     var family: [FamilyMember] { person.relatives(at: now) }
     var together: Int { max(1, Day(person.metAt).distance(to: today) + 1) }
-    /// The character on the desktop, and in the window.
+    /// The character on the desktop, and in the window. For one received
+    /// with a code, the body it is drawn on.
     var actor: DesktopActor { space.character }
     var owned: [DesktopActor] { game.owned }
     /// Whether the baby is growing up. Off unless the player turns it on.
@@ -192,6 +204,7 @@ final class Model {
     /// What it is, under the name: the kind of character, and for someone
     /// who is growing up, how far along.
     var kind: String {
+        guard space.guest == nil else { return member.title }
         guard actor == .original else { return actor.title }
         return stage != .baby ? "\(stage.title) · \(person.clock.label(now))" : actor.title
     }

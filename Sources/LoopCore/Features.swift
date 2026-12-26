@@ -100,10 +100,29 @@ package struct DesktopOptions: Codable, Sendable, Equatable {
             mates = n == 1 ? nil : n
         }
     }
+    /// The player's own choice among `DesktopActor`, which stays as it is
+    /// while a received character is on the desktop. That one is never
+    /// written here: an earlier version of the app cannot open a save that
+    /// names an actor it does not have.
     package var actor: DesktopActor?
-    package var character: DesktopActor {
+    package var own: DesktopActor {
         get { actor ?? .original }
         set { actor = newValue == .original ? nil : newValue }
+    }
+    /// A character received with a code, on the desktop instead (Guest.swift).
+    private var received: SavedGuest?
+    package var guest: Guest? {
+        get { received?.guest }
+        set { received = newValue.map(SavedGuest.init) }
+    }
+    /// Whose body is on the desktop. Choosing one of the player's own sends
+    /// a received character away.
+    package var character: DesktopActor {
+        get { guest?.body ?? own }
+        set {
+            guest = nil
+            own = newValue
+        }
     }
     package var usesWholeFloor: Bool { view == .floor && floorEdgeOnly == false }
     package var usesPlatforms: Bool { snap && draggable && !usesWholeFloor }

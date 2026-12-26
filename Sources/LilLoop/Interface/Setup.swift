@@ -134,8 +134,9 @@ struct ActorPicture: View {
     var body: some View {
         if actor == .original {
             Photo(stage == .baby ? .baby : .portrait(stage.id), look: look ?? current, personal: personal)
-        } else if actor.modeled || actor.playsBall {
-            let key = actor.rawValue + "/" + (kit?.appearanceID ?? "default") + "/" + String(pixels)
+        } else if actor.modeled || actor.playsBall || kit?.guest != nil {
+            let who = GuestMedia.mark(actor, in: kit ?? SportsKit())
+            let key = who + "/" + (kit?.appearanceID ?? "default") + "/" + String(pixels)
             ZStack {
                 if loaded == key, let portrait {
                     Image(decorative: portrait, scale: 1).resizable().interpolation(.high).scaledToFit()

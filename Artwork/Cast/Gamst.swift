@@ -83,8 +83,21 @@ package enum GamstLines {
     package static let shotgun = "shotgun"
     package static let ppotto = "ppotto"
     package static let fall = (groan: "fall-ayu", swear: "fall-swear")
+    package static let all = ask + thanks + ride + [shotgun, ppotto, fall.groan, fall.swear]
     package static func url(_ name: String) -> URL? {
         GamstScooter.bundle.url(forResource: name, withExtension: "m4a", subdirectory: "Media/Gamst")
+    }
+}
+
+/// What he is drawn and heard with: Media/Cast and Media/Gamst.
+package enum GamstMedia {
+    /// The files that are not here. He goes on without one (in the green
+    /// T-shirt through a turn, a line not said) and nothing says so, which
+    /// is why a release is asked before it goes out (`--verify-resources`).
+    package static var missing: [String] {
+        ["gamst", "scooter", "gamst-korea", "gamst-peach", "gamst-chair", "gamst-fork"].filter {
+            GamstScooter.bundle.url(forResource: $0, withExtension: "glb", subdirectory: "Media/Cast") == nil
+        } + GamstLines.all.filter { GamstLines.url($0) == nil }
     }
 }
 

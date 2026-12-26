@@ -173,7 +173,7 @@ extension Director {
         free?.prank.forget(self)
         free = nil
         Kinetic.shared.prepare(
-            options.character, stage: model.stage, look: model.look, kit: model.prefs.uniform(for: options.character))
+            options.character, stage: model.stage, look: model.look, kit: model.prefs.attire(for: options.character))
         let now = CACurrentMediaTime()
         nextAction = now
         displayPlay(in: yard, at: now)

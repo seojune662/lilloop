@@ -13,7 +13,7 @@ struct StorePage: View {
     }
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: 7)
     private var owned: Bool { model.game.owns(actor) }
-    private var inUse: Bool { owned && model.actor == actor && model.prefs.showCompanion }
+    private var inUse: Bool { owned && model.isOut(actor) && model.prefs.showCompanion }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -50,7 +50,7 @@ struct StorePage: View {
                                 Text(shelf.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                             }
                             LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
-                                ForEach(LocalCast.shown.filter { $0.shelf == shelf }) { choice in
+                                ForEach(model.game.shown.filter { $0.shelf == shelf }) { choice in
                                     Button {
                                         actor = choice
                                         proxy.scrollTo("showcase", anchor: .top)
@@ -59,7 +59,7 @@ struct StorePage: View {
                                             actor: choice, selected: actor == choice,
                                             status: StoreLabel.status(
                                                 choice, owned: model.game.owns(choice), in: model.storefront),
-                                            inUse: model.actor == choice && model.game.owns(choice))
+                                            inUse: model.isOut(choice) && model.game.owns(choice))
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(choice.title)
@@ -79,8 +79,12 @@ struct StorePage: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .modifier(CheckoutPresenter())
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { CodeButton() }
+        }
         .onAppear {
-            actor = model.actor
+            // One made for the player (Received.swift) is not the store's.
+            actor = model.space.own
             category = actor.playsBall ? .sports : nil
             model.openStore()
         }
@@ -117,12 +121,15 @@ struct ActorTile: View {
     var title: String? = nil
     var status: String? = nil
     var inUse = false
+    /// The character received with a code that has this body.
+    var guest: Guest? = nil
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         VStack(spacing: 2) {
             ActorPicture(
                 actor: actor, stage: model.stage, look: model.look,
-                personal: actor == .original ? model.photos.desktop(model.stage) : nil, kit: model.prefs.uniform(for: actor)
+                personal: actor == .original ? model.photos.desktop(model.stage) : nil,
+                kit: guest?.attire ?? model.prefs.uniform(for: actor)
             )
             .frame(height: 40)
             .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)

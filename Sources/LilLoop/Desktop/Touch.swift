@@ -293,7 +293,7 @@ extension Director {
             choice.handler = { [weak self] in self?.performTrick(entry.action) }
             choices.addItem(choice)
         }
-        if model.explores && options.draggable {
+        if model.explores && options.draggable && !options.character.onWheels {
             choices.addItem(.separator())
             let hint = options.character == .soccer ? "⌥ + 드래그로 슛 조준" : "⌥ + 드래그로 던질 곳 조준"
             choices.addItem(NSMenuItem(title: hint, action: nil, keyEquivalent: ""))
@@ -389,11 +389,11 @@ extension Director {
         menu.addItem(.separator())
         let change = NSMenuItem(title: "캐릭터 바꾸기", action: nil, keyEquivalent: "")
         let list = NSMenu()
-        for actor in model.owned {
-            let choice = Command(title: model.title(of: actor), action: #selector(Command.invoke), keyEquivalent: "")
+        for member in model.members {
+            let choice = Command(title: member.title, action: #selector(Command.invoke), keyEquivalent: "")
             choice.target = choice
-            choice.handler = { [weak self] in if self?.model.setup == nil { self?.model.use(actor) } }
-            choice.state = actor == options.character ? .on : .off
+            choice.handler = { [weak self] in if self?.model.setup == nil { self?.model.use(member) } }
+            choice.state = member == model.member ? .on : .off
             list.addItem(choice)
         }
         list.addItem(.separator())
@@ -404,6 +404,10 @@ extension Director {
             if self?.model.setup == nil { self?.model.page = .store }
         }
         list.addItem(store)
+        let code = Command(title: "코드 입력…", action: #selector(Command.invoke), keyEquivalent: "")
+        code.target = code
+        code.handler = { [weak self] in self?.model.enterCode() }
+        list.addItem(code)
         change.submenu = list
         menu.addItem(change)
         if full {

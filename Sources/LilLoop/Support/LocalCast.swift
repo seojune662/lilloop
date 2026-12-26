@@ -5,11 +5,11 @@ import QuartzCore
 import LoopArt
 import LoopCore
 
-/// 감스트 belongs to a local build for now (DesktopActor.localOnly). A debug
-/// build run with LILLOOP_LOCAL_CAST=1 shows him in the store, puts him on
-/// the desktop and keeps its save in LilLoop-Local beside the real one. The
-/// real save is only read, once, to start the local one from a copy of it:
-/// an installed release could not open a save that names him.
+/// For working on 감스트, whom a player gets with a code (DesktopActor.code):
+/// a debug build run with LILLOOP_LOCAL_CAST=1 has him from the start, puts
+/// him on the desktop and keeps its save in LilLoop-Local beside the real
+/// one. The real save is only read, once, to start the local one from a copy
+/// of it.
 enum LocalCast {
     static var enabled: Bool {
         #if DEBUG
@@ -18,9 +18,6 @@ enum LocalCast {
         false
         #endif
     }
-
-    /// Who the store shows.
-    static var shown: [DesktopActor] { enabled ? DesktopActor.allCases : DesktopActor.released }
 
     /// The local save, started from a copy of the real one the first time.
     static func store(beside live: LocalStore) -> LocalStore {

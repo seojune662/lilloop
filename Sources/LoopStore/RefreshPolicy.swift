@@ -1,7 +1,8 @@
 import Foundation
 
-/// When the app asks the server what was bought. A copy that never opened a
-/// checkout has no secret and never asks.
+/// When the app asks the server what was bought or received. A copy that
+/// never opened a checkout and never entered a code has no secret and never
+/// asks.
 package enum RefreshPolicy {
     /// While a checkout is open in the browser.
     package static let interval: TimeInterval = 3
@@ -10,7 +11,8 @@ package enum RefreshPolicy {
     /// After this an unsettled checkout is forgotten here. The server still
     /// has it, and the next launch finds whatever came of it.
     package static let keep: TimeInterval = 3 * 86_400
-    /// A refund has to reach a menu bar app that is never quit.
+    /// A refund, or a character taken back, has to reach a menu bar app that
+    /// is never quit.
     package static let routine: TimeInterval = 86_400
     /// Coming to the front or opening the store, not more often than this.
     package static let pause: TimeInterval = 5

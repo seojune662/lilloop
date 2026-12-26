@@ -105,10 +105,22 @@ package final class Kinetic: @unchecked Sendable {
             // Heritage is a profile choice and has no effect on the body or athletic ability.
             return "\(actor.rawValue)/\(kit.appearanceID)"
         }
-        return actor == .original ? "\(actor.rawValue)\(look.id).\(stage.id)" : actor.rawValue
+        return actor == .original ? "\(actor.rawValue)\(look.id).\(stage.id)" : GuestFigure.mark(actor, in: kit)
     }
 
     private func build(_ actor: DesktopActor, stage: Stage, look: Look, kit: SportsKit) -> Body? {
+        guard let worn = GuestFigure.worn(kit, by: actor) else {
+            return build(actor, stage: stage, look: look, kit: kit, worn: nil)
+        }
+        // A character received with a code: this body with its model on.
+        return GuestFigure.$worn.withValue(worn) {
+            GuestFigure.fits(actor) ? build(actor, stage: stage, look: look, kit: kit, worn: worn) : nil
+        }
+    }
+
+    private func build(
+        _ actor: DesktopActor, stage: Stage, look: Look, kit: SportsKit, worn: GuestFigure.Worn?
+    ) -> Body? {
         guard let resources = lock.withLock({ renderer.map { ($0.device, $0.queue) } }) else { return nil }
         let (device, queue) = resources
         let costume: any Rigging
@@ -171,7 +183,7 @@ package final class Kinetic: @unchecked Sendable {
         var mesh = Skin(textile)
         rig.build(&mesh)
         return Body(device, queue: queue, mesh: mesh, rig: rig.fitted(to: mesh), grade: member.grade,
-                    projection: SurfaceProjection.layout(actor, stage: stage))
+                    projection: SurfaceProjection.layout(actor, stage: stage), worn: worn)
     }
     package func draw(
         _ motion: LiveMotion, actor: DesktopActor, stage: Stage = .adult, look: Look = .first,
@@ -180,7 +192,7 @@ package final class Kinetic: @unchecked Sendable {
         load(actor, stage: stage, look: look, kit: kit)?.draw(motion, view: view, pixels: pixels)
     }
     private func render(_ body: Body, _ motion: LiveMotion, view: SurfaceView, pixels: Int) -> RenderedFigure? {
-        let joints = body.rig.pose(motion, view: view).joints
+        let joints = body.pose(motion, view: view).joints
         let seconds = Float(motion.act?.time ?? motion.seconds.truncatingRemainder(dividingBy: 2048))
         return lock.withLock {
             renderer?.draw(body, joints: joints, view: view, pixels: max(80, min(800, pixels)), seconds: seconds)
@@ -191,7 +203,9 @@ package final class Kinetic: @unchecked Sendable {
 // Pose evaluation reads a fixed rig. Buffer uploads finish on the same
 // Metal queue as rendering, and mutable encoder state lives under the lock.
 private final class Body: @unchecked Sendable {
-    let rig: any Rigging
+    private let rig: any Rigging
+    /// The received character whose model it has on (GuestFigure).
+    private let worn: GuestFigure.Worn?
     let vertices, indices: MTLBuffer
     /// What the points of a bound model follow. A stand-in for the rest.
     let influences, binds: MTLBuffer
@@ -201,9 +215,14 @@ private final class Body: @unchecked Sendable {
     let boxes: [(id: Int, p: V, r: V)]
     let grade: Grade
     let projection: [SurfaceProjection]
+    func pose(_ motion: LiveMotion, view: SurfaceView) -> Skeleton {
+        guard let worn else { return rig.pose(motion, view: view) }
+        return GuestFigure.$worn.withValue(worn) { rig.pose(motion, view: view) }
+    }
     init?(_ gpu: MTLDevice, queue: MTLCommandQueue, mesh: Skin, rig: any Rigging, grade: Grade,
-          projection: [SurfaceProjection]) {
+          projection: [SurfaceProjection], worn: GuestFigure.Worn? = nil) {
         self.projection = projection
+        self.worn = worn
         let fabric = mesh.textile
         let texture = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm,

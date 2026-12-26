@@ -22,5 +22,6 @@ let package = Package(
         .testTarget(name: "LoopCoreTests", dependencies: ["LoopCore", "LoopArt"]),
         .testTarget(name: "LoopStoreTests", dependencies: ["LoopStore", "LoopCore"]),
         .testTarget(name: "LoopCensusTests", dependencies: ["LoopCensus", "LoopCore", "CensusKit"]),
+        .testTarget(name: "LilLoopTests", dependencies: ["LilLoop", "LoopCore", "LoopArt", "LoopStore"]),
     ]
 )

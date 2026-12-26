@@ -71,8 +71,11 @@ struct Entry {
                 print("Missing playground photo, obstacle or landscape")
                 exit(1)
             }
-            // A release has only the released characters (DesktopActor.localOnly: none of 감스트's files).
-            for actor in DesktopActor.released where actor != .original {
+            guard GamstMedia.missing.isEmpty else {
+                print("Missing files of 감스트:", GamstMedia.missing.joined(separator: " "))
+                exit(1)
+            }
+            for actor in DesktopActor.allCases where actor != .original {
                 guard Studio.shared.draw(.init(.adult, .wall, .climb, tick: 7), actor: actor, pixels: 144) != nil
                 else {
                     print("Missing playground pose", actor)
@@ -80,7 +83,7 @@ struct Entry {
                 }
             }
             var rigs=0
-            for actor in DesktopActor.released {
+            for actor in DesktopActor.allCases {
                 let stages:[Stage]=actor == .original ? Stage.allCases:[.adult]
                 for stage in stages {
                     let looks:[Look]=actor == .original ? Look.allCases:[.first]
@@ -97,7 +100,7 @@ struct Entry {
                 }
             }
             print("Verified",rigs,"Metal rigs from the installed bundle")
-            print("Verified", DesktopActor.released.count, "characters and", Course.allCases.count, "courses")
+            print("Verified", DesktopActor.allCases.count, "characters and", Course.allCases.count, "courses")
             print("Verified", frames.count, "frame references per look,", Look.allCases.count, "looks")
             return
         }
@@ -149,7 +152,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let now = Date()
         // Off unless the build was made to sell. A sandbox run of a
         // development build keeps its own save, so the real one is untouched.
-        // A local character (LocalCast) has a save of its own and no store.
+        // A run for working on 감스트 (LocalCast) has a save of its own and no store.
         let site =
             diagnostic || LocalCast.enabled
             ? nil
@@ -276,6 +279,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         timer.tolerance = 0.12
         RunLoop.main.add(timer, forMode: .common)
         pulse = timer
+        if let guest = model.space.guest { model.inspect(guest) }
         model.startStore()
         if returned { backFromCheckout() }
         Updater.shared.start()

@@ -59,7 +59,7 @@ export function createLedger(db, environment) {
     );
   }
 
-  /// One more checkout against a limit for this hour. False once it is past.
+  /// One more try against a limit for this hour. False once it is past.
   async function allow(subject, limit, now = Date.now()) {
     const hour = Math.floor(now / 3_600_000);
     const rows = (
@@ -71,6 +71,12 @@ export function createLedger(db, environment) {
     ).rows;
     await db.query(`delete from lilloop_rate where expires_at < $1`, [new Date(now).toISOString()]);
     return Number(rows[0].count) <= limit;
+  }
+
+  /// Take back one that `allow` counted, where only failures should count.
+  async function forgive(subject, now = Date.now()) {
+    const hour = Math.floor(now / 3_600_000);
+    await db.query(`update lilloop_rate set count = count - 1 where bucket = $1 and count > 0`, [`${environment}:${subject}:${hour}`]);
   }
 
   /// Act on a verified notification exactly once. The receipt and what it
@@ -145,5 +151,5 @@ export function createLedger(db, environment) {
     return 'ignored';
   }
 
-  return { ordersOf, record, allow, apply };
+  return { ordersOf, record, allow, forgive, apply };
 }

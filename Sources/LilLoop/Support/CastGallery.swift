@@ -48,7 +48,7 @@ import LoopArt
     }
 
     static func draw(to url: URL) throws {
-        precondition(lineup.count == 24 && Set(lineup.map(\.0)) == Set(DesktopActor.released))
+        precondition(lineup.count == 24 && Set(lineup.map(\.0)) == Set(DesktopActor.offered))
         let w = 2400, h = 3180
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard

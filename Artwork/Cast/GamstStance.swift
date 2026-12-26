@@ -204,5 +204,8 @@ struct GamstKeys {
         stances.append(s)
     }
 
+    /// Changes how he is at the last key.
+    mutating func amend(_ change: (inout GamstStance) -> Void) { change(&stances[stances.count - 1]) }
+
     var script: GamstScript { GamstScript(times: times, keys: stances.map(\.channels)) }
 }

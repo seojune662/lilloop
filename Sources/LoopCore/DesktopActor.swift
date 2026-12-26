@@ -5,7 +5,7 @@ package enum DesktopActor: String, Codable, CaseIterable, Identifiable, Sendable
     case tabby, tuxedo, siamese, corgi, fox, rabbit, panda, raccoon
     case football, soccer, silk, jet, astronaut, robot, knight, ninja, firefighter
     case penguin, chick, mallard, owl, parrot, puffin
-    /// 감스트 on his electric scooter (Artwork/Cast/Gamst.swift): a local build only for now.
+    /// 감스트 on his electric scooter (Artwork/Cast/Gamst.swift).
     case gamst
 
     package var id: Self { self }
@@ -65,10 +65,24 @@ package extension DesktopActor {
     /// climbs, vaults, sits on ledges, rides poles and throws nothing.
     var onWheels: Bool { self == .gamst }
 
-    /// Made for a local build only (감스트): not in the store's catalogue or
-    /// the server's, and kept out of any save a release has to read, since
-    /// an installed release cannot open a save naming one it does not have.
-    var localOnly: Bool { self == .gamst }
-    /// Everyone a release has.
-    static var released: [DesktopActor] { allCases.filter { !$0.localOnly } }
+    // 사용자 결정(2026-12-22): 감스트는 다른 캐릭터처럼 앱에 무료로 넣는다. 다만 코드
+    // GAMST를 입력해야 나타난다.
+
+    /// What is typed to get a character the store does not show (감스트).
+    /// Nil for everyone it does. He is in every copy of the app, so no
+    /// server is asked: only what was made for one person (Guest.swift) has
+    /// to be fetched.
+    var code: String? { self == .gamst ? "GAMST" : nil }
+    /// Everyone the store shows whoever opens it, in its order.
+    static var offered: [DesktopActor] { allCases.filter { $0.code == nil } }
+
+    /// Whose code was typed. Spaces, hyphens and small letters make no
+    /// difference, as with every code (codeOf in Site/api/_lib/gifts.js).
+    init?(code typed: String) {
+        let plain = typed.precomposedStringWithCompatibilityMapping.uppercased().unicodeScalars.filter {
+            !$0.properties.isWhitespace && $0.properties.generalCategory != .dashPunctuation && !"_.·".unicodeScalars.contains($0)
+        }
+        guard let actor = Self.allCases.first(where: { $0.code == String(plain) }) else { return nil }
+        self = actor
+    }
 }

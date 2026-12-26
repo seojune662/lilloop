@@ -164,15 +164,19 @@ package final class Studio: @unchecked Sendable {
         -> RenderedFigure?
     {
         guard actor != .original else { return nil }
-        if actor.modeled || (actor.playsBall && kit != nil) {
+        // A character received with a code is drawn from its model alone:
+        // the photographs are of the one whose body it has.
+        let worn = kit.flatMap { GuestFigure.worn($0, by: actor) }
+        if actor.modeled || (actor.playsBall && kit != nil) || worn != nil {
             let kit = kit ?? SportsKit()
-            let key = "rig/\(actor.rawValue)/\(kit.appearanceID)/\(pose.view.rawValue)/\(pose.motion.rawValue)/\(pose.tick)/\(pose.glance)/\(jump)/\(pixels)" as NSString
+            let key = "rig/\(GuestFigure.mark(actor, in: kit))/\(kit.appearanceID)/\(pose.view.rawValue)/\(pose.motion.rawValue)/\(pose.tick)/\(pose.glance)/\(jump)/\(pixels)" as NSString
             if let cached = frames.object(forKey: key) { return cached.frame }
             if let frame = Kinetic.shared.portrait(pose, actor: actor, jump: jump, pixels: pixels, kit: kit) {
                 frames.setObject(Tile(frame), forKey: key, cost: frame.image.width * frame.image.height * 5)
                 return frame
             }
         }
+        guard worn == nil else { return nil }
         if !actor.modeled, let photo = ActionPhotos.shared.frame(actor, pose, jump: jump) { return photo }
         // An unpackaged developer build may be missing a photo sheet.
         // Retain its articulated fallback. A release must pass checkPhotos().

@@ -445,7 +445,21 @@ extension PandaCast {
         var points: [Bone: [V]] { lock.withLock { support } }
         func band(_ bone: Bone) -> (low: Float, high: Float, wide: Float)? { lock.withLock { bands[bone] } }
     }
-    private static let sprawlHull = SprawlHull()
+    /// One for each model on this body (GuestFigure.mark).
+    private final class Hulls: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [String: SprawlHull] = [:]
+        subscript(_ mark: String) -> SprawlHull {
+            lock.withLock {
+                if let known = all[mark] { return known }
+                let made = SprawlHull()
+                all[mark] = made
+                return made
+            }
+        }
+    }
+    private static let hulls = Hulls()
+    private static var sprawlHull: SprawlHull { hulls[GuestFigure.mark(.panda)] }
 
     /// A leg by its bones, with what is needed to place its paw.
     private struct Leg {

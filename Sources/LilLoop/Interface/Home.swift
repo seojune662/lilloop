@@ -289,19 +289,24 @@ private struct CollectionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "내 캐릭터") {
-                Button("스토어") { model.page = .store }.buttonStyle(.link).font(.callout)
+                HStack(spacing: 12) {
+                    CodeButton()
+                    Button("스토어") { model.page = .store }
+                }
+                .buttonStyle(.link).font(.callout)
             }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
-                ForEach(model.owned) { choice in
+                ForEach(model.members) { choice in
+                    let out = model.member == choice
                     Button {
                         model.use(choice)
                     } label: {
-                        ActorTile(actor: choice, selected: model.actor == choice, title: model.title(of: choice))
+                        ActorTile(actor: choice.actor, selected: out, title: choice.title, guest: choice.guest)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(model.title(of: choice))
-                    .accessibilityAddTraits(model.actor == choice ? .isSelected : [])
-                    .help("\(model.title(of: choice)) 사용")
+                    .accessibilityLabel(choice.title)
+                    .accessibilityAddTraits(out ? .isSelected : [])
+                    .help("\(choice.title) 사용")
                 }
                 Button {
                     model.page = .store
@@ -378,7 +383,7 @@ private struct CompanionScene: View {
                 Button(action: cuddle) {
                     let hero = model.space.character
                     let pose = PortraitPose(model.stage, .wall, model.reaction == nil ? .still : .delighted)
-                    let miniature = Studio.shared.draw(pose, actor: hero, pixels: 512, kit: model.prefs.uniform(for: hero))
+                    let miniature = Studio.shared.draw(pose, actor: hero, pixels: 512, kit: model.prefs.attire(for: hero))
                     Photo(face, personal: miniature?.image ?? model.photos.pictures[model.stage]?.image)
                         .frame(width: creature, height: creature, alignment: .bottom)
                         .offset(y: tapped ? -5 : 0)

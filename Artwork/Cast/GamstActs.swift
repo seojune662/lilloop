@@ -477,6 +477,11 @@ enum GamstActs {
         var times = Times()
         abandon(&k)
         times.spinIn = k.end - 0.58
+        // Out of the spin with his hands ahead of him, not down at his
+        // sides: the arms of the chair are there by then.
+        k.amend { s in
+            for side: Float in [1, -1] { s.setHand(side, onLap(side, hips: s.hips + V(0, 0.04, 0))) }
+        }
         // Sat down in the chair that came with the smoke.
         let t = k.end
         k.add(t + 0.18) { s in
@@ -820,25 +825,20 @@ enum GamstActs {
                     // knuckles toward the viewer, the arm all but straight
                     // (his arms are short). The right goes up beside his
                     // head with the elbow out, the left to the front of his
-                    // chest, both with their knuckles ahead. The hand has no
-                    // fingers close into a real fist (GamstWardrobe.Finger) as it
+                    // chest, both with their knuckles ahead. The fingers
+                    // close into a real fist (GamstWardrobe.Finger) as it
                     // goes down, its little finger and the heel of the hand
-                    // lowest; on a hand without them, end on and squeezed
-                    // (`clench`), its fingers turned in toward him.
-                    let tune0 = (ProcessInfo.processInfo.environment["GAMST_TUNE"] ?? "").split(separator: ",").compactMap { Float($0) }
-                    let dy: Float = tune0.count > 3 ? tune0[3] : 0
-                    let down = fingered ? V(0.0, 0.4205 + dy, side * 0.2145) : V(0.0, 0.412, side * 0.223)
+                    // lowest and pressed just into the pad; a hand
+                    // without them is end on and squeezed (`clench`).
+                    let down = fingered ? V(0.0, 0.419, side * 0.2145) : V(0.0, 0.412, side * 0.223)
                     let top = big ? V(0.05, 0.76, side * 0.19) : V(0.2, 0.47, side * 0.06)
                     hand.at = mix3(hand.at, mix3(down, top, h), pound)
                     if t > last { hand.at.y += 0.05 * sin(.pi * (1 - pound)) }
                     let fingers = big ? V(0.75, 0.65, side * 0.1) : V(1, 0.25, -side * 0.3)
                     let back = big ? V(-0.4, 0, side) : V(0, 0.35, side)
                     let pole = big ? V(0.1, -0.6, side * 0.8) : V(-0.2, -0.8, side * 0.7)
-                    let tune = (ProcessInfo.processInfo.environment["GAMST_TUNE"] ?? "").split(separator: ",").compactMap { Float($0) }
-                    let fy: Float = tune.count > 1 ? tune[1] : 0, by: Float = tune.count > 0 ? tune[0] : -0.2
-                    let fz: Float = tune.count > 2 ? tune[2] : 0.3
-                    hand.fingers = mix3(hand.fingers, mix3(V(1, fy, side * fz), fingers, h), pound)
-                    hand.back = mix3(hand.back, mix3(V(0, by, side), back, h), pound)
+                    hand.fingers = mix3(hand.fingers, mix3(V(1, 0, side * 0.3), fingers, h), pound)
+                    hand.back = mix3(hand.back, mix3(V(0, -0.2, side), back, h), pound)
                     hand.pole = mix3(hand.pole, mix3(V(-0.3, -0.4, side), pole, h), pound)
                     hand.head *= 1 - pound
                     hand.clench = pound
@@ -930,14 +930,13 @@ enum GamstActs {
             s.outfit = t >= change && t < back ? .korea : .riding
             s.tip = fallen(t, from: 0.95, lift: times.lift)
             s.chair = pop(t, in: change, out: back)
-            // It comes spinning in the smoke and is still before he has
-            // turned round in front of it; it wobbles as he pounds; as he
-            // gets up out of it, it rolls back out of his way and spins
-            // away in the smoke: never with its arms through him
-            // (GamstContactTests).
+            // It comes spinning in the smoke a little behind its place and
+            // rolls up as he sits; it wobbles as he pounds; as he gets up
+            // out of it, it rolls back out of his way and spins away in the
+            // smoke: never with its arms through him (GamstContactTests).
             let settle = 1.3 * (1 - ease((t - change) / 0.2))
             let wobble = 0.05 * (fist(t, big: true) - 0.5 * fist(t, big: false)) * window(t, strikes[0] - 0.3, strikes[11] + 0.2, soft: 0.1)
-            s.roll = 0.15 * ease((t - (times.spinOut - 0.45)) / 0.4)
+            s.roll = 0.05 * (1 - ease((t - (change + 0.34)) / 0.25)) + 0.15 * ease((t - (times.spinOut - 0.45)) / 0.4)
             let away = 2.6 * ease((t - (times.spinOut + 0.12)) / 0.35)
             s.swivel = settle - wobble + away
             cloud([times.spinIn + 0.03, times.spinOut + 0.03], at: spot)

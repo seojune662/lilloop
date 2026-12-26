@@ -1,8 +1,9 @@
 import Foundation
 
-/// Who is buying: this copy of the app, and nothing about the person. Made
-/// when the first checkout is opened, kept in the save folder, sent to the
-/// store's server and nowhere else. It never appears in a description.
+/// Who is buying or receiving: this copy of the app, and nothing about the
+/// person. Made when the first checkout is opened or the first code is
+/// entered, kept in the save folder, sent to the store's server and nowhere
+/// else. It never appears in a description.
 package struct InstallSecret: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible,
     CustomReflectable
 {

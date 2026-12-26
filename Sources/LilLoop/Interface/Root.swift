@@ -94,7 +94,7 @@ struct Avatar: View {
         if model.actor == .original {
             portrait
         } else {
-            ActorPicture(actor: model.actor, pixels: 144, kit: model.prefs.uniform(for: model.actor))
+            ActorPicture(actor: model.actor, pixels: 144, kit: model.prefs.attire(for: model.actor))
                 .padding(size * 0.12)
                 .frame(width: size, height: size)
                 .background(Color.primary.opacity(0.07))

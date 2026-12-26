@@ -109,9 +109,10 @@ package extension Game {
         // that first, or a bought character it wore would count as free.
         if collection == nil { collection = free }
         licensed = next.isEmpty ? nil : next
-        if !owns(preferences.desktop.character) {
+        // A character received with a code is not the store's to take.
+        if !owns(preferences.desktop.own) {
             let have = owned
-            preferences.desktop.character =
+            preferences.desktop.own =
                 DesktopActor.starters.first(where: have.contains) ?? have.first ?? .original
         }
         return true

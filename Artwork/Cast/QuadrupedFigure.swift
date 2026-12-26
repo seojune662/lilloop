@@ -33,7 +33,9 @@ enum QuadrupedFigure {
     }
 
     static func loaded(_ actor: DesktopActor) -> Loaded? {
-        switch actor {
+        // A character received with a code, on this one's body (GuestFigure).
+        if let worn = GuestFigure.on(actor) { return guests.model(worn) { read($0, page: GuestFigure.page) } }
+        return switch actor {
         case .tuxedo: tuxedo
         case .siamese: siamese
         case .corgi: corgi
@@ -53,6 +55,8 @@ enum QuadrupedFigure {
     private static let panda = load(.panda)
     private static let raccoon = load(.raccoon)
 
+    private static let guests = GuestFigure.Shelf<Loaded>()
+
     private static func load(_ actor: DesktopActor) -> Loaded? {
         let env = ProcessInfo.processInfo.environment
         guard env["LILLOOP_CAST_MODEL"] != "off", env["LILLOOP_CAST_MODEL_\(actor.rawValue.uppercased())"] != "off"
@@ -60,10 +64,19 @@ enum QuadrupedFigure {
         let bundle =
             Bundle.main.url(forResource: "LilLoop_LoopArt", withExtension: "bundle").flatMap(Bundle.init(url:))
             ?? Bundle.module
-        guard let url = bundle.url(forResource: actor.rawValue, withExtension: "glb", subdirectory: "Media/Cast"),
-            let data = try? Data(contentsOf: url), let model = try? RiggedModel(glb: data),
-            let page = model.texture, let fit = Fit(model)
+        return bundle.url(forResource: actor.rawValue, withExtension: "glb", subdirectory: "Media/Cast")
+            .flatMap { read($0) { $0 } }
+    }
+
+    private static func read(_ url: URL, page size: (CGImage) -> CGImage?) -> Loaded? {
+        guard let data = try? Data(contentsOf: url), let model = try? RiggedModel(glb: data),
+            let page = model.texture.flatMap(size)
         else { return nil }
+        return fitted(model, page)
+    }
+
+    static func fitted(_ model: RiggedModel, _ page: CGImage) -> Loaded? {
+        guard let fit = Fit(model) else { return nil }
         let follow = Self.follow(model), place = Self.place(model, follow)
         // Every bone the rig moves an animal by must have its part.
         for bone in [Bone.neck, .head, .armL, .armR, .elbowL, .elbowR, .wristL, .wristR, .handL, .handR,

@@ -181,8 +181,9 @@ final class Director {
         stopStudy()
         panel.look = model.look
         panel.wardrobe = model.prefs
-        let changedActor = panel.actor != options.character
+        let changedActor = panel.actor != options.character || panel.guest != options.guest?.id
         panel.actor = options.character
+        panel.guest = options.guest?.id
         panel.photo = top ? nil : model.photos.desktop(model.stage)
         panel.permitsDrag = options.draggable
         if !options.sounds { voice.stop() }
@@ -209,7 +210,7 @@ final class Director {
             ActionPhotos.shared.prepare(options.character)
             voice.prepare(options.character)
             if canExplore { PlayToyArt.prepare(options.character.toy) }
-            if canExplore { Kinetic.shared.prepare(options.character, stage: model.stage, look: model.look, kit: model.prefs.uniform(for: options.character)) }
+            if canExplore { Kinetic.shared.prepare(options.character, stage: model.stage, look: model.look, kit: model.prefs.attire(for: options.character)) }
         }
         let cameraChanged = field?.view != options.view
         let switchView = cameraChanged || options.usesWholeFloor != lastFullFloor

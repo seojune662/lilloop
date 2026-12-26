@@ -58,9 +58,7 @@ package final class GamstVoice {
     /// Seconds each line lasts, read from the files once.
     package static let lengths: [String: Double] = {
         var out = [String: Double]()
-        let names = GamstLines.ask + GamstLines.thanks + GamstLines.ride
-            + [GamstLines.shotgun, GamstLines.ppotto, GamstLines.fall.groan, GamstLines.fall.swear]
-        for name in names {
+        for name in GamstLines.all {
             if let url = GamstLines.url(name), let p = try? AVAudioPlayer(contentsOf: url) { out[name] = p.duration }
         }
         return out

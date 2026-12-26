@@ -50,6 +50,22 @@ import Testing
         }
     }
 
+    /// What a release is asked before it goes out (`--verify-resources` in
+    /// Entry.swift), of everyone it has.
+    @Test func theReleaseCheckFindsEveryone() {
+        #expect(GamstMedia.missing.isEmpty)
+        for actor in DesktopActor.allCases {
+            if actor != .original {
+                let portrait = Studio.shared.draw(.init(.adult, .wall, .climb, tick: 7), actor: actor, pixels: 144)
+                #expect(portrait != nil, "\(actor)")
+            }
+            var movement = LiveMotion()
+            movement.speed = 1.4; movement.pace = 0.8; movement.stride = 0.34; movement.heading = 0.388
+            let size = Kinetic.shared.draw(movement, actor: actor, pixels: 142)?.rect.size ?? .zero
+            #expect(size.width > 0.1 && size.height > 0.25, "\(actor)")
+        }
+    }
+
     @Test func allMotionPhasesHaveMeasuredPhotographs() throws {
         let photos = ActionPhotos.shared
         try #require(photos.checkPhotos())

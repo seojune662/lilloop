@@ -107,7 +107,7 @@ package extension Game {
     /// before the store has the person it was made for and whatever it was
     /// wearing.
     var free: [DesktopActor] {
-        let have = Set(collection ?? [.original, preferences.desktop.character])
+        let have = Set(collection ?? [.original, preferences.desktop.own])
         return DesktopActor.allCases.filter(have.contains)
     }
 
@@ -119,6 +119,12 @@ package extension Game {
         return DesktopActor.allCases.filter(have.contains)
     }
     func owns(_ actor: DesktopActor) -> Bool { owned.contains(actor) }
+    /// Everyone the store shows this player: one that comes with a code is
+    /// there once the player has it.
+    var shown: [DesktopActor] {
+        let have = Set(owned)
+        return DesktopActor.allCases.filter { $0.code == nil || have.contains($0) }
+    }
 
     /// Free while nothing has a price. Where a storefront is in force,
     /// whatever it charges for has to be bought.

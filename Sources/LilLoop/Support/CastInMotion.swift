@@ -98,7 +98,7 @@ extension CastGallery {
 
     static func record(to url: URL) throws {
         let picks = LinePlayFilm.selections
-        precondition(picks.count == 24 && Set(picks.map(\.actor)) == Set(DesktopActor.released))
+        precondition(picks.count == 24 && Set(picks.map(\.actor)) == Set(DesktopActor.offered))
         let rate = 30, w = 1664, h = 936
         let movie = try ReviewMovie(url: url, width: w, height: h, rate: rate)
         let c = movie.context

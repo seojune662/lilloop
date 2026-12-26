@@ -424,7 +424,8 @@ enum NaturalAnimalHead {
 enum AnimalContact {
     private final class Store: @unchecked Sendable {
         let lock = NSLock()
-        var points: [DesktopActor: [Bone: [V]]] = [:]
+        /// By whose model it is (GuestFigure.mark).
+        var points: [String: [Bone: [V]]] = [:]
     }
     private static let store = Store()
 
@@ -437,11 +438,11 @@ enum AnimalContact {
         }
         // A model bound whole: each point with the bone it mostly follows.
         for bone in bones { points[bone, default: []] += mesh.boundPoints(on: bone) }
-        store.lock.withLock { store.points[actor] = points }
+        store.lock.withLock { store.points[GuestFigure.mark(actor)] = points }
     }
 
     static func minimum(_ sk: Skeleton, actor: DesktopActor, bones: [Bone]) -> Float {
-        let points = store.lock.withLock { store.points[actor] ?? [:] }
+        let points = store.lock.withLock { store.points[GuestFigure.mark(actor)] ?? [:] }
         var low = Float.greatestFiniteMagnitude
         for bone in bones {
             let r = sk.basis(bone), at = sk.origin(bone)

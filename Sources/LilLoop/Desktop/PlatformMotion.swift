@@ -179,7 +179,7 @@ extension Director {
             let sitting: CGRect? =
                 options.character == .original
                 ? Art.photo(pose, look: panel.look)?.rect
-                : Studio.shared.draw(pose, actor: options.character, kit: model.prefs.uniform(for: options.character))?.rect
+                : Studio.shared.draw(pose, actor: options.character, kit: model.prefs.attire(for: options.character))?.rect
             if seat.isWindow, strideOnEdge == nil, panel.poseInFlight == nil, !personal, !reduced, let sitting, sitting.minY < 0 {
                 // The feet already hang below the window. Preserve the hip
                 // position on frame zero, and never skip a close lower lip.
